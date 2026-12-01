@@ -66,3 +66,30 @@ test('save reports failure without changing the cached record', async () => {
   assert.match(messages[0], /gagal disimpan.*denied/);
   assert.equal(state.requestWriteInFlight, false);
 });
+
+test('sending a draft refreshes the supervisor NIP along with its route', async () => {
+  const start = source.indexOf('  window.sendDraft = async function(id) {');
+  const end = source.indexOf('\n  };', start);
+  assert.ok(start !== -1 && end !== -1, 'sendDraft function not found');
+  const draft = { id: 'one', status: 'draft', nip: 'employee', requestedBy: 'employee',
+    signatureProvided: true, atasanNip: 'old-supervisor', type: 'Annual' };
+  let saved;
+  const profile = { nip: 'employee', n: 'Employee', j: '', unit: '', unitCode: 'S' };
+  const context = {
+    window: {}, load: () => [draft], activeUser: () => ({ nip: 'employee' }),
+    applicantProfile: () => profile, testUser: null, testApplicant: null,
+    nipKey: value => value, validateSubmission: () => ({
+      ok: true, route: { first: 'New supervisor', firstPosition: '', second: '', secondPosition: '' }
+    }),
+    confirm: () => true, masaKerja: () => '', APPROVERS: [{ name: 'New supervisor', nip: 'new-supervisor' }],
+    nipFromName: (name, list) => (list.find(person => person.name === name) || {}).nip || '',
+    save: async list => { saved = structuredClone(list[0]); return true; },
+    renderAll: () => {}, toast: () => {}, notifyByNip: () => {}, TYPE_LABEL: {}
+  };
+  vm.createContext(context);
+  vm.runInContext(source.slice(start, end + '\n  };'.length), context);
+  await context.window.sendDraft('one');
+  assert.equal(saved.atasan, 'New supervisor');
+  assert.equal(saved.atasanNip, 'new-supervisor');
+  assert.equal(saved.status, 'pending_direct');
+});

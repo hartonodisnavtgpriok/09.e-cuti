@@ -1185,6 +1185,7 @@
     request.secondApprover = result.route.second;
     request.secondApproverPosition = result.route.secondPosition;
     request.atasan = result.route.first;
+    request.atasanNip = nipFromName(result.route.first, APPROVERS);
     request.status = 'pending_direct';
     request.createdAt = Date.now();
     request.updatedAt = Date.now();

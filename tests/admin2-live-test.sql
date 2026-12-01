@@ -40,8 +40,9 @@ begin
     perform public.save_leave_request_changes(
       jsonb_build_array(jsonb_build_object('id', 'live-test-sql', 'data', v_first, 'expected', null)), '[]'
     );
-    raise exception 'employee_can_write_without_policy';
-  exception when insufficient_privilege then null;
+    raise exception 'employee_can_write_foreign_request';
+  exception when raise_exception then
+    if sqlerrm <> 'forbidden_request_insert' then raise; end if;
   end;
 
   perform set_config('request.jwt.claims', jsonb_build_object(
