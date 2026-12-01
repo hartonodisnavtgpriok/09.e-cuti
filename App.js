@@ -339,8 +339,8 @@
     return '<div class="text-center py-10 text-slate-500"><div class="text-4xl mb-2">' + icon + '</div>' +
       '<p class="font-medium text-slate-700">' + title + '</p><p class="text-sm">' + sub + '</p></div>';
   }
-  function statCard(label, val, color) {
-    return '<div class="bg-white rounded-xl shadow p-4 border-l-4 ' + color + '"><p class="text-xs text-slate-500">' + label +
+  function statCard(label, val, color, attention) {
+    return '<div class="bg-white rounded-xl shadow p-4 border-l-4 ' + color + (attention ? ' pending-attention' : '') + '"><p class="text-xs text-slate-500">' + label +
       '</p><p class="text-2xl font-bold">' + val + '</p></div>';
   }
 
@@ -430,6 +430,7 @@
     var all = load().sort(function (a, b) { return b.createdAt - a.createdAt; });
     var firstPending = all.filter(function (r) { return r.status === 'pending_direct' && r.firstApprover === name; });
     var secondPending = all.filter(function (r) { return r.status === 'pending_next' && r.secondApprover === name; });
+    var pendingDecisions = firstPending.length + secondPending.length;
     var firstApproved = all.filter(function (r) { return r.firstApprover === name && !!r.firstApprovedAt; }).length;
     var secondApproved = all.filter(function (r) { return r.secondApprover === name && !!r.secondApprovedAt; }).length;
     var rejected = all.filter(function (r) { return r.rejectedBy === name; }).length;
@@ -437,7 +438,7 @@
       ? '<p class="font-semibold text-blue-900">' + esc(profile.name) + '</p><p class="text-sm text-slate-600">' + esc(profile.title) + '</p><p class="text-sm text-slate-500">NIP ' + esc(profile.nip) + '</p>'
       : '<p class="text-sm text-slate-500">Identitas penyetuju tidak ditemukan.</p>';
     document.getElementById('approver-stats').innerHTML =
-      statCard('Menunggu Keputusan', firstPending.length + secondPending.length, 'border-blue-500') +
+      statCard('Menunggu Keputusan', pendingDecisions, 'border-blue-500', pendingDecisions > 0) +
       statCard('Disetujui Tahap 1', firstApproved, 'border-green-500') +
       statCard('Disetujui Tahap 2', secondApproved, 'border-indigo-500') +
       statCard('Ditolak', rejected, 'border-red-500');
