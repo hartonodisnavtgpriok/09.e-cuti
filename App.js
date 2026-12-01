@@ -3023,6 +3023,10 @@
   function empShow(p, fromPop) {
     var valid = ['menu', 'rules', 'form', 'history'];
     if (valid.indexOf(p) === -1) p = 'menu';
+    var profile = document.getElementById('employee-profile');
+    var profileWidths = { menu: 'max-w-4xl', rules: 'max-w-3xl', form: 'max-w-2xl', history: 'max-w-5xl' };
+    profile.classList.remove('max-w-2xl', 'max-w-3xl', 'max-w-4xl', 'max-w-5xl');
+    profile.classList.add(profileWidths[p]);
     valid.forEach(function (x) {
       var el = document.getElementById('emp-' + x);
       if (el) el.classList.toggle('hidden', x !== p);
