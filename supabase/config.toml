@@ -1,0 +1,4 @@
+# Login is called before the user has a session; the function verifies credentials
+# with Supabase Auth and enforces database-backed attempt limits.
+[functions.login-with-nip]
+verify_jwt = false

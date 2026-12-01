@@ -378,7 +378,7 @@
     var all = load().sort(function (a, b) { return b.createdAt - a.createdAt; });
     var user = activeUser();
     document.getElementById('admin-person-name').textContent = user && user.role === 'admin' ? '— ' + user.name : '';
-    renderAdmin2ApproverManagement();
+    renderStaffManagement();
     var count = function (s) { return all.filter(function (r) { return r.status === s; }).length; };
     document.getElementById('admin-stats').innerHTML =
       statCard('Total Pengajuan', all.length, 'border-slate-500') +
@@ -833,6 +833,328 @@
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeNotifPanel(); });
 
+  var activityReports = [];
+  var activityEditingId = '';
+  var activityPhotoFile = null;
+  var activityPhotoUrl = '';
+  var activityPhotoDbPromise = null;
+  var activityLoadSequence = 0;
+  var activityMonthInput = document.getElementById('activity-month');
+  var activityDateInput = document.getElementById('activity-date');
+  function localDateValue(date) {
+    return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+  }
+  function currentActivityMonth() {
+    return activityMonthInput.value;
+  }
+  function openActivityPhotoDb() {
+    if (!window.indexedDB) return Promise.reject(new Error('Penyimpanan foto lokal tidak didukung pada perangkat ini.'));
+    if (!activityPhotoDbPromise) {
+      activityPhotoDbPromise = new Promise(function (resolve, reject) {
+        var request = window.indexedDB.open('ecuti_activity_photos', 1);
+        request.onupgradeneeded = function () {
+          var db = request.result;
+          if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'reportId' });
+        };
+        request.onsuccess = function () { resolve(request.result); };
+        request.onerror = function () {
+          activityPhotoDbPromise = null;
+          reject(request.error || new Error('Basis data foto lokal tidak dapat dibuka.'));
+        };
+        request.onblocked = function () {
+          activityPhotoDbPromise = null;
+          reject(new Error('Penyimpanan foto lokal sedang digunakan. Tutup tab aplikasi lain lalu coba kembali.'));
+        };
+      });
+    }
+    return activityPhotoDbPromise;
+  }
+  function activityPhotoRequest(method, value) {
+    return openActivityPhotoDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var transaction = db.transaction('photos', method === 'get' || method === 'getAll' ? 'readonly' : 'readwrite');
+        var store = transaction.objectStore('photos');
+        var request = method === 'put' ? store.put(value)
+          : method === 'delete' ? store.delete(value)
+            : method === 'get' ? store.get(value)
+              : store.getAll();
+        if (method === 'get' || method === 'getAll') {
+          request.onsuccess = function () { resolve(request.result); };
+        } else {
+          transaction.oncomplete = function () { resolve(true); };
+        }
+        request.onerror = function () { reject(request.error || new Error('Foto gagal diproses di penyimpanan lokal.')); };
+        transaction.onerror = function () { reject(transaction.error || new Error('Penyimpanan foto lokal gagal.')); };
+        transaction.onabort = function () { reject(transaction.error || new Error('Penyimpanan foto lokal dibatalkan.')); };
+      });
+    });
+  }
+  function clearActivityPhotoPreview() {
+    if (activityPhotoUrl) URL.revokeObjectURL(activityPhotoUrl);
+    activityPhotoUrl = '';
+    document.getElementById('activity-photo-preview').innerHTML = '';
+  }
+  function showActivityPhotoPreview(blob, name) {
+    clearActivityPhotoPreview();
+    if (!blob) return;
+    activityPhotoUrl = URL.createObjectURL(blob);
+    document.getElementById('activity-photo-preview').innerHTML =
+      '<div class="flex items-start gap-3"><img src="' + activityPhotoUrl + '" alt="Foto kegiatan" class="max-h-40 max-w-full rounded-lg border border-slate-200 object-contain">' +
+      '<span class="break-all text-xs text-slate-500">' + esc(name || 'Foto kegiatan') + '</span></div>';
+  }
+  function setActivityMessage(message, success) {
+    var el = document.getElementById('activity-message');
+    el.textContent = message;
+    el.className = 'rounded-lg border px-3 py-2 text-sm ' + (success
+      ? 'border-green-200 bg-green-50 text-green-800'
+      : 'border-red-200 bg-red-50 text-red-700');
+    el.classList.remove('hidden');
+  }
+  function activityDateLabel(value) {
+    return new Date(value + 'T12:00:00').toLocaleDateString('id-ID', {
+      weekday: 'long', day: '2-digit', month: 'long', year: 'numeric'
+    });
+  }
+  async function saveActivityPhoto(reportId, file) {
+    var dataUrl = await compressImage(file);
+    var encoded = dataUrl.slice(dataUrl.indexOf(',') + 1);
+    var binary = window.atob(encoded);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    var name = file.name ? file.name.replace(/\.[^.]+$/, '') + '.jpg' : 'foto-kegiatan.jpg';
+    await activityPhotoRequest('put', {
+      reportId: reportId,
+      photo: new Blob([bytes], { type: 'image/jpeg' }),
+      name: name
+    });
+  }
+  function renderActivityReportRows(photoIds) {
+    var container = document.getElementById('activity-report-table');
+    var heading = document.getElementById('activity-report-heading');
+    var month = currentActivityMonth();
+    var reportUser = currentUser;
+    document.getElementById('activity-employee-summary').innerHTML = reportUser
+      ? '<strong>Nama:</strong> ' + esc(reportUser.name) + ' &nbsp; <strong>NIP:</strong> ' + esc(reportUser.nip)
+      : '';
+    heading.textContent = 'Daftar kegiatan bulanan' + (month ? ' · ' + new Date(month + '-01T12:00:00').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }) : '');
+    if (!activityReports.length) {
+      container.innerHTML = empty('📝', 'Belum ada kegiatan bulan ini', 'Isi formulir di atas untuk mulai mencatat kegiatan harian.');
+      return;
+    }
+    var rows = activityReports.map(function (report, index) {
+      var photoStatus = photoIds.has(report.id) ? '<span class="text-green-700">Tersimpan di perangkat</span>' : '<span class="text-slate-400">—</span>';
+      var actions = '<div class="activity-actions flex flex-wrap gap-2">' +
+        '<button type="button" data-activity-action="edit" data-id="' + esc(report.id) + '" class="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100">Ubah</button>' +
+        '<button type="button" data-activity-action="delete" data-id="' + esc(report.id) + '" class="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100">Hapus</button></div>';
+      return [
+        String(index + 1),
+        esc(activityDateLabel(report.report_date)),
+        '<div class="max-w-sm whitespace-pre-wrap break-words">' + esc(report.activity) + '</div>',
+        '<div class="max-w-sm whitespace-pre-wrap break-words">' + esc(report.output) + '</div>',
+        photoStatus,
+        actions
+      ];
+    });
+    container.innerHTML = table(['No', 'Hari / Tanggal', 'Kegiatan', 'Output', 'Foto', 'Aksi'], rows);
+  }
+  async function refreshActivityReports() {
+    if (!currentUser || !currentUser.uid || !supabaseClient) {
+      setActivityMessage('Silakan masuk dengan akun pegawai untuk melihat laporan.', false);
+      return;
+    }
+    var month = currentActivityMonth();
+    if (!/^\d{4}-\d{2}$/.test(month)) return;
+    var sequence = ++activityLoadSequence;
+    var start = month + '-01';
+    var nextMonthDate = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1);
+    var end = localDateValue(nextMonthDate);
+    document.getElementById('activity-report-table').innerHTML = '<p class="py-6 text-center text-sm text-slate-500">Memuat laporan...</p>';
+    try {
+      var result = await supabaseClient.from('activity_reports')
+        .select('id,report_date,activity,output')
+        .eq('user_id', currentUser.uid)
+        .gte('report_date', start)
+        .lt('report_date', end)
+        .order('report_date', { ascending: true });
+      if (result.error) throw result.error;
+      if (sequence !== activityLoadSequence) return;
+      activityReports = result.data || [];
+      var photoIds = new Set();
+      try {
+        var localPhotos = await activityPhotoRequest('getAll');
+        photoIds = new Set(localPhotos.map(function (photo) { return photo.reportId; }));
+      } catch (photoError) {
+        console.error('Penyimpanan foto lokal gagal dibaca:', photoError);
+        toast('Laporan tersedia, tetapi penyimpanan foto lokal bermasalah (' + (photoError.message || 'error') + ').');
+      }
+      if (sequence !== activityLoadSequence) return;
+      renderActivityReportRows(photoIds);
+    } catch (error) {
+      console.error('Laporan kegiatan gagal dimuat:', error);
+      if (sequence === activityLoadSequence) {
+        document.getElementById('activity-report-table').innerHTML =
+          '<p class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">Laporan gagal dimuat. Periksa koneksi dan penerapan migrasi basis data, lalu coba lagi.</p>';
+        toast('Laporan kegiatan gagal dimuat (' + (error.code || error.message || 'error') + ').');
+      }
+    }
+  }
+  async function submitActivityReport(event) {
+    event.preventDefault();
+    var user = currentUser;
+    var date = activityDateInput.value;
+    var activity = document.getElementById('activity-description').value.trim();
+    var output = document.getElementById('activity-output').value.trim();
+    if (!user || !user.uid || !user.nip || !user.name) {
+      toast('Akun pegawai belum memiliki identitas yang lengkap.');
+      return;
+    }
+    if (!date || date.slice(0, 7) !== currentActivityMonth()) {
+      setActivityMessage('Tanggal kegiatan harus berada pada bulan laporan yang dipilih.', false);
+      return;
+    }
+    if (!activity || !output || activity.length > 2000 || output.length > 2000) {
+      setActivityMessage('Isi kegiatan dan output (maksimal 2.000 karakter masing-masing).', false);
+      return;
+    }
+    var saveButton = document.getElementById('activity-save');
+    saveButton.disabled = true;
+    var reportSaved = false;
+    try {
+      var reportData = {
+        user_id: user.uid,
+        report_date: date,
+        activity: activity,
+        output: output
+      };
+      var query = activityEditingId
+        ? supabaseClient.from('activity_reports').update(reportData).eq('id', activityEditingId).eq('user_id', user.uid)
+        : supabaseClient.from('activity_reports').insert(reportData);
+      var result = await query.select('id').single();
+      if (result.error) throw result.error;
+      reportSaved = true;
+      if (activityPhotoFile) {
+        try {
+          await saveActivityPhoto(result.data.id, activityPhotoFile);
+        } catch (photoError) {
+          console.error('Foto kegiatan gagal disimpan di perangkat:', photoError);
+          setActivityMessage('Laporan tersimpan, tetapi foto gagal disimpan di perangkat (' + (photoError.message || 'error') + '). Tekan Simpan kembali untuk mencoba lagi.', false);
+          await refreshActivityReports();
+          return;
+        }
+      }
+      var savedDate = date;
+      activityEditingId = '';
+      activityPhotoFile = null;
+      document.getElementById('activity-photo').value = '';
+      document.getElementById('activity-form').reset();
+      activityDateInput.value = savedDate;
+      document.getElementById('activity-form-title').textContent = 'Tambah kegiatan harian';
+      document.getElementById('activity-save').textContent = 'Simpan kegiatan';
+      document.getElementById('activity-cancel-edit').classList.add('hidden');
+      clearActivityPhotoPreview();
+      setActivityMessage('Kegiatan berhasil disimpan.', true);
+      await refreshActivityReports();
+      toast('Laporan kegiatan berhasil disimpan.');
+    } catch (error) {
+      console.error('Laporan kegiatan gagal disimpan:', error);
+      setActivityMessage((reportSaved ? 'Laporan tersimpan, tetapi proses berikutnya gagal' : 'Laporan gagal disimpan') +
+        ' (' + (error.code || error.message || 'error') + ').', false);
+    } finally {
+      saveButton.disabled = false;
+    }
+  }
+  function resetActivityForm() {
+    activityEditingId = '';
+    activityPhotoFile = null;
+    document.getElementById('activity-form').reset();
+    document.getElementById('activity-photo').value = '';
+    activityDateInput.value = currentActivityMonth() + '-01';
+    document.getElementById('activity-form-title').textContent = 'Tambah kegiatan harian';
+    document.getElementById('activity-save').textContent = 'Simpan kegiatan';
+    document.getElementById('activity-cancel-edit').classList.add('hidden');
+    clearActivityPhotoPreview();
+    document.getElementById('activity-message').classList.add('hidden');
+  }
+  async function editActivityReport(id) {
+    var report = activityReports.filter(function (item) { return item.id === id; })[0];
+    if (!report) return;
+    activityEditingId = report.id;
+    activityPhotoFile = null;
+    activityDateInput.value = report.report_date;
+    document.getElementById('activity-description').value = report.activity;
+    document.getElementById('activity-output').value = report.output;
+    document.getElementById('activity-form-title').textContent = 'Ubah kegiatan harian';
+    document.getElementById('activity-save').textContent = 'Simpan perubahan';
+    document.getElementById('activity-cancel-edit').classList.remove('hidden');
+    document.getElementById('activity-message').classList.add('hidden');
+    try {
+      var localPhoto = await activityPhotoRequest('get', report.id);
+      if (localPhoto) showActivityPhotoPreview(localPhoto.photo, localPhoto.name);
+      else clearActivityPhotoPreview();
+    } catch (error) {
+      console.error('Foto kegiatan gagal dibuka:', error);
+      setActivityMessage('Data laporan dimuat, tetapi foto lokal gagal dibuka (' + (error.message || 'error') + ').', false);
+    }
+    document.getElementById('activity-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  async function deleteActivityReport(id) {
+    var report = activityReports.filter(function (item) { return item.id === id; })[0];
+    if (!report || !window.confirm('Hapus laporan kegiatan tanggal ' + activityDateLabel(report.report_date) + '?')) return;
+    try {
+      var result = await supabaseClient.from('activity_reports').delete().eq('id', id).eq('user_id', currentUser.uid);
+      if (result.error) throw result.error;
+      activityReports = activityReports.filter(function (item) { return item.id !== id; });
+      var photoCleanupFailed = false;
+      try {
+        await activityPhotoRequest('delete', id);
+        var photos = await activityPhotoRequest('getAll');
+        renderActivityReportRows(new Set(photos.map(function (photo) { return photo.reportId; })));
+      } catch (photoError) {
+        console.error('Laporan terhapus, tetapi foto lokal gagal dibersihkan:', photoError);
+        renderActivityReportRows(new Set());
+        toast('Laporan terhapus, tetapi foto lokal gagal dibersihkan (' + (photoError.message || 'error') + ').');
+        photoCleanupFailed = true;
+      }
+      if (!photoCleanupFailed) toast('Laporan kegiatan dihapus.');
+    } catch (error) {
+      console.error('Laporan kegiatan gagal dihapus:', error);
+      toast('Laporan kegiatan gagal dihapus (' + (error.code || error.message || 'error') + ').');
+    }
+  }
+  (function initActivityReports() {
+    var now = new Date();
+    activityMonthInput.value = localDateValue(now).slice(0, 7);
+    activityDateInput.value = localDateValue(now);
+    document.getElementById('activity-form').addEventListener('submit', submitActivityReport);
+    document.getElementById('activity-month').addEventListener('change', function () {
+      if (activityDateInput.value.slice(0, 7) !== currentActivityMonth()) activityDateInput.value = currentActivityMonth() + '-01';
+      refreshActivityReports();
+    });
+    document.getElementById('activity-photo').addEventListener('change', function (event) {
+      var file = event.target.files && event.target.files[0];
+      if (!file) return;
+      if (!/^image\//.test(file.type)) {
+        event.target.value = '';
+        activityPhotoFile = null;
+        clearActivityPhotoPreview();
+        setActivityMessage('Berkas yang dipilih bukan gambar.', false);
+        return;
+      }
+      activityPhotoFile = file;
+      showActivityPhotoPreview(file, file.name);
+      document.getElementById('activity-message').classList.add('hidden');
+    });
+    document.getElementById('activity-new').addEventListener('click', resetActivityForm);
+    document.getElementById('activity-cancel-edit').addEventListener('click', resetActivityForm);
+    document.getElementById('activity-print').addEventListener('click', function () { window.print(); });
+    document.getElementById('activity-report-table').addEventListener('click', function (event) {
+      var button = event.target.closest('[data-activity-action]');
+      if (!button) return;
+      if (button.dataset.activityAction === 'edit') editActivityReport(button.dataset.id);
+      if (button.dataset.activityAction === 'delete') deleteActivityReport(button.dataset.id);
+    });
+  })();
+
   function renderAll() {
     updateNotifBell();
     renderAdmin();
@@ -852,13 +1174,13 @@
   var navFromPop = false;
   function showView(v) {
     var user = activeUser();
-    if (v !== 'home' && v !== 'login' && !user && !(v === 'profile-setup' && pendingProfileUser)) v = 'login';
+    if (v !== 'home' && v !== 'login' && !user && !(v === 'profile-setup' && pendingProfileUser) && !(v === 'change-password' && pendingPasswordUser)) v = 'login';
     var roleView = user && { employee: 'employee', approver: 'approver', correspondence: 'correspondence', admin: 'admin' }[user.role];
-    var allViews = ['employee', 'approver', 'correspondence', 'admin'];
+    var allViews = ['employee', 'activities', 'approver', 'correspondence', 'admin'];
     if (user && v === 'login') v = roleView || 'employee';
     if (isAdmin2()) {
       if (v !== 'home' && v !== 'login' && allViews.indexOf(v) === -1) v = roleView;
-    } else if (roleView && v !== 'home' && v !== 'login' && v !== roleView && !(v === 'employee' && applicantProfile(user))) v = roleView;
+    } else if (roleView && v !== 'home' && v !== 'login' && v !== 'activities' && v !== roleView && !(v === 'employee' && applicantProfile(user))) v = roleView;
     document.querySelectorAll('.view').forEach(function (s) { s.classList.toggle('active', s.id === 'view-' + v); });
     try {
       if (!navFromPop) {
@@ -869,7 +1191,7 @@
     navFromPop = false;
     document.querySelectorAll('.nav-btn').forEach(function (b) {
       b.classList.toggle('active', b.dataset.view === v);
-      b.classList.toggle('hidden', !currentUser || (!isAdmin2() && b.dataset.view !== roleView && !(b.dataset.view === 'employee' && applicantProfile(user))));
+      b.classList.toggle('hidden', !currentUser || (!isAdmin2() && b.dataset.view !== 'activities' && b.dataset.view !== roleView && !(b.dataset.view === 'employee' && applicantProfile(user))));
     });
     document.querySelectorAll('.nav-btn').forEach(function (b) {
       if (b.dataset.view === 'approver') b.textContent = approverNameForUser(user) || 'Halaman Penyetuju';
@@ -888,6 +1210,7 @@
     document.getElementById('btn-all').classList.toggle('hidden', !canExportExcel());
     if (v === 'employee' && !navFromPop) empShow('menu', true);
     safeRender();
+    if (v === 'activities') refreshActivityReports();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   document.addEventListener('click', function (e) {
@@ -1174,61 +1497,66 @@
     L: 'BIDANG LAYANAN SBNP DAN ARMADA',
     K: 'DISTRIK NAVIGASI TIPE B TANJUNG PRIOK'
   };
+  var UNIT_HEAD_ORDER = ['K', 'B', 'H', 'L', 'A', 'R', 'P', 'M', 'S', 'E', 'T', 'I'];
+  var UNIT_HEAD_LABEL = {
+    K: 'Kepala Distrik Navigasi',
+    B: 'Kepala Bagian Keuangan dan Umum',
+    H: 'Kepala Bidang Alur Pelayaran dan Telkompel',
+    L: 'Kepala Bidang SBNP dan Armada',
+    A: 'Kepala Seksi Layanan Armada',
+    R: 'Kepala Seksi Layanan SBNP',
+    P: 'Kepala Seksi Layanan Alur Pelayaran',
+    M: 'Kepala Seksi Layanan Telkompel',
+    S: 'Kepala Subbagian SDM dan Umum',
+    E: 'Kepala Subbagian Perencanaan dan Keuangan',
+    T: 'Kepala Unit Pengembangan Usaha',
+    I: 'Kepala Satuan Pemeriksaan Intern'
+  };
   function unitCodeFor(nip, groupCode) {
     for (var code in HEAD) if (HEAD[code][1] === nip) return code;
     return groupCode;
   }
+  /* Jabatan yang penyetuju satu-satunya adalah Kepala Distrik (Kadisnav), tanpa penyetuju 2.
+     Tambahkan jabatan lain di sini bila perlu. Manager VTS/SROP TIDAK termasuk (penyetuju 1 = Kasi, penyetuju 2 = Kadisnav). */
+  var KADISNAV_ONLY_TITLES = /^(?:Nakhoda\s+Kapal|Manager\s+Bengkel)\b/i;
   function resolveRoute(employee) {
     var code = employee.unitCode, head = HEAD[code] || ['', ''], first = '', second = '';
-    if (employee.nip === '19750904 199703 1 001') {
-      return {
-        first: HEAD.K[0],
-        second: '',
-        firstPosition: positionForApprover(HEAD.K[0]),
-        secondPosition: ''
-      };
-    }
-    if (/^Nakhoda Kapal/i.test(employee.j)) return { first: HEAD.K[0], second: '' };
-    /* Manager VTS / Manager SROP: penyetuju 1 = Kepala Seksi sesuai seksinya (bila kosong, naik ke Kepala Bidang), penyetuju 2 = Kepala Distrik */
+    var me = nipKey(employee.nip);
+    var isHead = function (c) { return !!(HEAD[c] && HEAD[c][1]) && nipKey(HEAD[c][1]) === me; };
+    var kadisnav = HEAD.K[0], kabag = HEAD.B[0];
+    var done = function (f, sc) {
+      return { first: f, second: sc, firstPosition: positionForApprover(f), secondPosition: positionForApprover(sc) };
+    };
+    /* Kadisnav sendiri: tidak punya penyetuju */
+    if (isHead('K')) return done('', '');
+    /* Khusus Nakhoda & Manager Bengkel: penyetuju 1 = Kadisnav */
+    if (KADISNAV_ONLY_TITLES.test(employee.j || '')) return done(kadisnav, '');
+    /* Manager VTS / Manager SROP: penyetuju 1 = Kepala Seksi (kosong -> Kepala Bidang), penyetuju 2 = Kadisnav */
     if (/^(?:Manager\s+(?:VTS|SROP)|Kasrop)\b/i.test(employee.j || '')) {
       var mgrFirst = (head && head[0]) ? head[0] : ((UP[code] && HEAD[UP[code]]) ? HEAD[UP[code]][0] : '');
-      return {
-        first: mgrFirst,
-        second: HEAD.K[0],
-        firstPosition: positionForApprover(mgrFirst),
-        secondPosition: positionForApprover(HEAD.K[0])
-      };
+      return done(mgrFirst, kadisnav);
     }
-    if (employee.nip === HEAD.K[1]) return { first: '', second: '' };
-    if (employee.nip === HEAD.B[1] || employee.nip === HEAD.H[1] || employee.nip === HEAD.L[1] ||
-      employee.nip === HEAD.T[1] || employee.nip === HEAD.I[1]) {
-      first = HEAD.K[0];
+    if (isHead('B') || isHead('H') || isHead('L') || isHead('T') || isHead('I')) {
+      first = kadisnav;
     } else if (code === 'S' || code === 'E') {
-      first = employee.nip === head[1] ? HEAD.B[0] : head[0];
-      second = employee.nip === head[1] ? HEAD.K[0] : HEAD.B[0];
+      /* Pegawai: Kasubag -> Kabag. Kasubag sendiri (atau Kasubag kosong): Kabag -> Kadisnav */
+      if (isHead(code) || !head[0]) { first = kabag || kadisnav; second = kabag ? kadisnav : ''; }
+      else { first = head[0]; second = kabag || kadisnav; }
     } else if (code === 'T' || code === 'I') {
-      first = head[0];
-      second = HEAD.K[0];
+      first = head[0] || kadisnav; second = head[0] ? kadisnav : '';
     } else if (code === 'P' || code === 'M') {
-      /* Pegawai seksi: P1 = Kepala Seksi (bila kosong, naik ke Kepala Bidang), P2 = Kepala Bagian Keuangan dan Umum.
-         Kepala Seksi: P1 = Kepala Bidang, P2 = Kepala Distrik. */
-      if (employee.nip === head[1]) { first = HEAD.H[0]; second = HEAD.K[0]; }
-      else { first = head[0] || HEAD.H[0]; second = HEAD.B[0]; }
+      /* Pegawai seksi: Kasi (kosong -> Kabid) -> Kabag. Kasi sendiri: Kabid -> Kadisnav */
+      if (isHead(code)) { first = HEAD.H[0]; second = kadisnav; }
+      else { first = head[0] || HEAD.H[0]; second = kabag; }
     } else if (code === 'R' || code === 'A') {
-      if (employee.nip === head[1]) { first = HEAD.L[0]; second = HEAD.K[0]; }
-      else { first = head[0] || HEAD.L[0]; second = HEAD.B[0]; }
+      if (isHead(code)) { first = HEAD.L[0]; second = kadisnav; }
+      else { first = head[0] || HEAD.L[0]; second = kabag; }
     } else if (code === 'B' || code === 'H' || code === 'L') {
-      first = head[0];
-      second = HEAD.K[0];
+      first = head[0]; second = kadisnav;
     } else {
       first = employee.an || '';
     }
-    return {
-      first: first,
-      second: second,
-      firstPosition: positionForApprover(first),
-      secondPosition: positionForApprover(second)
-    };
+    return done(first, second);
   }
   function positionForApprover(name) {
     var person = EMP.filter(function (e) { return e.n === name; })[0];
@@ -1468,22 +1796,53 @@
     if (!list || !key) return null;
     return list.filter(function (p) { return p.nip.replace(/\s/g, '') === key; })[0] || null;
   }
-  function renderAdmin2ApproverManagement() {
+  function renderUnitHeadsManagement() {
+    var container = document.getElementById('admin-unit-heads-table');
+    var candidates = EMP.filter(function (person) {
+      return !findStaffByRoleAndNip('admin', person.nip) &&
+        !findStaffByRoleAndNip('correspondence', person.nip);
+    }).sort(function (a, b) { return a.n.localeCompare(b.n); });
+    container.innerHTML = UNIT_HEAD_ORDER.map(function (code) {
+      var selectedNip = (HEAD[code] && HEAD[code][1]) || '';
+      var currentInRoster = candidates.some(function (person) {
+        return nipKey(person.nip) === nipKey(selectedNip);
+      });
+      var options = ['<option value="">(Kosong / belum ditetapkan)</option>'];
+      if (selectedNip && !currentInRoster) {
+        options.push('<option value="' + esc(selectedNip) + '" selected>NIP tidak ada di nominatif — ' + esc(selectedNip) + '</option>');
+      }
+      candidates.forEach(function (person) {
+        var selected = nipKey(person.nip) === nipKey(selectedNip) ? ' selected' : '';
+        options.push('<option value="' + esc(person.nip) + '"' + selected + '>' +
+          esc(person.n + ' — ' + person.nip) + '</option>');
+      });
+      return '<label class="block"><span class="lb">' + esc(UNIT_HEAD_LABEL[code]) + '</span>' +
+        '<select class="inp" data-unit-head-code="' + code + '">' + options.join('') + '</select></label>';
+    }).join('');
+  }
+  function renderStaffManagement() {
     var panel = document.getElementById('admin2-approver-management');
-    var isAdmin2 = canManageAdmin2Settings();
-    panel.classList.toggle('hidden', !isAdmin2);
-    if (!isAdmin2) return;
+    var canManage = canManageStaffDirectory();
+    var canManageAllSettings = canManageAdmin2Settings();
+    panel.classList.toggle('hidden', !canManage);
+    panel.querySelector('[data-sec="test"]').classList.toggle('hidden', !canManageAllSettings);
+    panel.querySelector('[data-sec="social"]').classList.toggle('hidden', !canManageAllSettings);
+    panel.querySelector('[data-sec="unit-heads"]').classList.toggle('hidden', !canManage);
+    if (!canManage) return;
+    renderUnitHeadsManagement();
+    panel.querySelector('[data-add-staff-role="admin"]').classList.toggle('hidden', !canManageStaffRole('admin'));
     var roles = [
       { key: 'approver', label: 'Penyetuju', list: APPROVERS, additions: additionalApprovers },
       { key: 'correspondence', label: 'Persuratan', list: CORRESPONDENCE, additions: additionalCorrespondence },
       { key: 'admin', label: 'Admin', list: ADMINS, additions: additionalAdmins }
-    ];
+    ].filter(function (role) { return canManageStaffRole(role.key); });
     var html = roles.map(function (role) {
       var rows = role.list.map(function (person) {
         var isAdditional = role.additions.some(function (a) {
           return a.nip.replace(/\s/g, '') === person.nip.replace(/\s/g, '');
         });
-        var deleteBtn = isAdditional
+        var canDelete = isAdditional || (isAdmin1() && role.key !== 'admin');
+        var deleteBtn = canDelete
           ? '<button type="button" data-action="delete-staff" data-role="' + role.key + '" data-nip="' + esc(person.nip) + '" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-50 text-red-700 border border-red-200 hover:bg-red-100">Hapus</button>'
           : '<span class="text-xs text-slate-400">data bawaan</span>';
         return [
@@ -1904,7 +2263,7 @@
       var tahun = parseInt(tahunEl.value, 10) || new Date().getFullYear();
       var rows = Array.prototype.slice.call(tableEl.querySelectorAll('tr.nom-row'));
       var balanceRows = [], errors = [], seenKeys = {}, nipChanges = [], removedKeys = [], removedNames = [];
-      function cleanNip(tr) { return tr.querySelector('.nom-nipedit').value.trim().replace(/\s+/g, ' '); }
+      function cleanNip(tr) { return tr.querySelector('.nom-nipedit').value.replace(/\s+/g, ''); }
 
       /* 1. Pemeriksaan: NIP tidak boleh kosong / ganda di antara baris yang dipertahankan */
       rows.forEach(function (tr) {
@@ -2073,8 +2432,8 @@
   }
   document.querySelectorAll('[data-add-staff-role]').forEach(function (button) {
     button.addEventListener('click', function () {
-      if (!canManageAdmin2Settings()) { toast('Hanya Admin 2 yang dapat menambah petugas.'); return; }
       var role = button.dataset.addStaffRole;
+      if (!canManageStaffRole(role)) { toast('Anda tidak berwenang menambah peran petugas ini.'); return; }
       var opening = addStaffPanel.classList.contains('hidden') || addStaffRole !== role;
       closeAddStaffForm();
       if (!opening) return;
@@ -2095,11 +2454,11 @@
   document.getElementById('btn-cancel-add-staff').addEventListener('click', closeAddStaffForm);
   addStaffForm.addEventListener('submit', function (event) {
     event.preventDefault();
-    if (!canManageAdmin2Settings()) { toast('Hanya Admin 2 yang dapat menambah petugas.'); return; }
     var roleConfig = additionalStaffRoles[addStaffRole];
+    if (!roleConfig || !canManageStaffRole(addStaffRole)) { toast('Anda tidak berwenang menambah peran petugas ini.'); return; }
     var person = {
       name: document.getElementById('admin2-add-staff-name').value.trim(),
-      nip: document.getElementById('admin2-add-staff-nip').value.trim().replace(/\s+/g, ' '),
+      nip: document.getElementById('admin2-add-staff-nip').value.replace(/\s+/g, ''),
       title: document.getElementById('admin2-add-staff-title').value.trim(),
       email: ''
     };
@@ -2150,6 +2509,27 @@
       fail('Data petugas gagal disimpan (' + (error.code || error.message || 'error') + ').');
     }).then(function () { saveButton.disabled = false; });
   });
+  document.querySelector('[data-action="save-unit-heads"]').addEventListener('click', function (event) {
+    if (!canManageStaffDirectory()) { toast('Hanya Admin yang dapat mengatur penyetuju unit.'); return; }
+    if (!supabaseClient) { toast('Server belum terhubung, rute penyetuju tidak dapat disimpan.'); return; }
+    var button = event.currentTarget;
+    var rows = UNIT_HEAD_ORDER.map(function (code) {
+      var select = document.querySelector('[data-unit-head-code="' + code + '"]');
+      return { code: code, nip: select ? select.value : '' };
+    });
+    button.disabled = true;
+    supabaseClient.rpc('admin_save_unit_heads', { p_rows: rows }).then(function (result) {
+      if (result.error) throw result.error;
+      directoryLoaded = false;
+      return loadDirectoryFromServer();
+    }).then(function () {
+      renderAll();
+      toast('Rute penyetuju unit berhasil diperbarui. Pengajuan yang sudah berjalan tetap memakai rute sebelumnya.');
+    }).catch(function (error) {
+      console.error('Rute penyetuju unit gagal disimpan:', error);
+      toast('Rute penyetuju unit gagal disimpan (' + (error.code || error.message || 'error') + ').');
+    }).then(function () { button.disabled = false; });
+  });
   /* Profil pemohon cuti: pegawai biasa memakai profilnya; penyetuju/admin/persuratan dicocokkan lewat NIP ke daftar pegawai. */
   function applicantProfile(user) {
     if (!user) return null;
@@ -2191,6 +2571,14 @@
   }
   function canManageAdmin2Settings() {
     return isAdmin2() && (!testUser || (testUser.role === 'admin' && testUser.nip === ADMINS[1].nip));
+  }
+  function canManageStaffRole(role) {
+    if (role === 'admin') return canManageAdmin2Settings();
+    return (role === 'approver' || role === 'correspondence') &&
+      (isAdmin1() || canManageAdmin2Settings());
+  }
+  function canManageStaffDirectory() {
+    return isAdmin1() || canManageAdmin2Settings();
   }
   function testActorsForRole(role) {
     if (role === 'employee') return EMP.map(function (person) {
@@ -2262,7 +2650,7 @@
   document.getElementById('btn-stop-test').addEventListener('click', stopTestMode);
   populateTestActors();
   /* ---------- Login & pendaftaran mandiri (Supabase Auth) ---------- */
-  var pendingUser = null, pendingProfileUser = null, authRestored = false;
+  var pendingUser = null, pendingProfileUser = null, pendingPasswordUser = null, authRestored = false;
   function normId(v) { return String(v || '').toLowerCase().replace(/\s+/g, ''); }
   function findEmployee(q) {
     var n = normId(q);
@@ -2292,7 +2680,7 @@
 
   function authErrorMessage(error) {
     var messages = {
-      'invalid_credentials': 'Email atau kata sandi tidak sesuai.',
+      'invalid_credentials': 'Email, NIP, atau kata sandi tidak sesuai.',
       'email_not_confirmed': 'Email belum diverifikasi. Periksa kotak masuk Anda.',
       'user_already_exists': 'Email ini sudah terdaftar. Silakan masuk, atau gunakan "Lupa kata sandi?".',
       'weak_password': 'Kata sandi terlalu lemah. Gunakan minimal 8 karakter.',
@@ -2321,7 +2709,13 @@
     }
     return null;
   }
-  function finishLogin(user, silent) {
+  function finishLogin(user, silent, forceChange) {
+    if (forceChange || (user.user_metadata && user.user_metadata.must_change_password)) {
+      pendingPasswordUser = user;
+      authMsg('change-password-error', '');
+      showView('change-password');
+      return Promise.resolve(false);
+    }
     return supabaseClient.rpc('claim_employee_link').then(function (linkResult) {
       if (linkResult.error) throw linkResult.error;
       if (linkResult.data !== 'linked') {
@@ -2405,12 +2799,31 @@
     e.preventDefault();
     authMsg('login-error', ''); authMsg('login-info', '');
     if (!supabaseClient) { authMsg('login-error', supabaseInitError || 'Supabase Authentication tidak tersedia.'); return; }
-    var email = document.getElementById('login-email').value.trim();
+    var loginId = document.getElementById('login-email').value.trim();
     var password = document.getElementById('login-password').value;
-    if (!email || !password) { authMsg('login-error', 'Email dan kata sandi wajib diisi.'); return; }
+    if (!loginId || !password) { authMsg('login-error', 'Email atau NIP dan kata sandi wajib diisi.'); return; }
+    var email = loginId.indexOf('@') !== -1 ? loginId : '';
+    var nip = loginId.replace(/\s+/g, '');
+    if (!email && !/^\d{8,32}$/.test(nip)) {
+      authMsg('login-error', 'Masukkan email atau NIP yang valid.');
+      return;
+    }
     var btn = document.getElementById('login-submit');
     btn.disabled = true; btn.textContent = 'Memeriksa...';
-    supabaseClient.auth.signInWithPassword({ email: email, password: password }).then(function (result) {
+    var loginRequest = email
+      ? supabaseClient.auth.signInWithPassword({ email: email, password: password })
+      : supabaseClient.functions.invoke('login-with-nip', { body: { nip: nip, password: password } })
+        .then(function (result) {
+          if (result.error) throw result.error;
+          if (!result.data || !result.data.access_token || !result.data.refresh_token) {
+            throw new Error('Respons login NIP tidak valid.');
+          }
+          return supabaseClient.auth.setSession({
+            access_token: result.data.access_token,
+            refresh_token: result.data.refresh_token
+          });
+        });
+    loginRequest.then(function (result) {
       if (result.error) throw result.error;
       return finishLogin(result.data.user);
     }).catch(function (error) {
@@ -2420,7 +2833,7 @@
         document.getElementById('btn-resend').classList.remove('hidden');
         authMsg('login-error', 'Email belum diverifikasi. Kirim ulang tautan verifikasi, lalu masuk kembali.');
       } else {
-        authMsg('login-error', authErrorMessage(error));
+        authMsg('login-error', email ? authErrorMessage(error) : 'Login NIP gagal. Periksa NIP dan kata sandi, atau coba lagi nanti.');
       }
     }).finally(function () {
       btn.disabled = false; btn.textContent = 'Masuk';
@@ -2468,7 +2881,7 @@
     authMsg('login-error', ''); authMsg('login-info', '');
     var email = document.getElementById('login-email').value.trim();
     if (!supabaseClient) { authMsg('login-error', supabaseInitError || 'Supabase Authentication tidak tersedia.'); return; }
-    if (!email) { authMsg('login-error', 'Isi email dulu, lalu klik "Lupa kata sandi?".'); return; }
+    if (!email || email.indexOf('@') === -1) { authMsg('login-error', 'Isi email akun Anda dulu, lalu klik "Lupa kata sandi?".'); return; }
     supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: window.location.href.split('#')[0] }).then(function (result) {
       if (result.error) throw result.error;
       authMsg('login-info', 'Jika email terdaftar, tautan untuk mengatur ulang kata sandi sudah dikirim.', true);
@@ -2496,7 +2909,7 @@
       return;
     }
     var fullName = document.getElementById('profile-full-name').value.trim();
-    var nip = document.getElementById('profile-nip').value.trim().replace(/\s+/g, ' ');
+    var nip = document.getElementById('profile-nip').value.replace(/\s+/g, '');
     if (!fullName || !nip) {
       authMsg('profile-setup-error', 'Nama lengkap dan NIP wajib diisi.');
       return;
@@ -2516,6 +2929,37 @@
       button.textContent = 'Simpan profil & cek verifikasi';
     });
   });
+  document.getElementById('change-password-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    authMsg('change-password-error', '');
+    if (!supabaseClient || !pendingPasswordUser) { authMsg('change-password-error', 'Sesi tidak tersedia. Silakan masuk kembali.'); return; }
+    var pw = document.getElementById('change-password-new').value;
+    var pw2 = document.getElementById('change-password-new2').value;
+    var nipDigits = String(currentNipOfPending()).replace(/\s+/g, '');
+    if (pw.length < 8) { authMsg('change-password-error', 'Kata sandi baru minimal 8 karakter.'); return; }
+    if (nipDigits && pw === nipDigits) { authMsg('change-password-error', 'Kata sandi baru tidak boleh sama dengan NIP.'); return; }
+    if (pw !== pw2) { authMsg('change-password-error', 'Kata sandi baru dan pengulangannya tidak sama.'); return; }
+    var btn = document.getElementById('change-password-submit');
+    btn.disabled = true; btn.textContent = 'Menyimpan...';
+    supabaseClient.auth.updateUser({ password: pw, data: { must_change_password: false } }).then(function (result) {
+      if (result.error) throw result.error;
+      var u = result.data.user;
+      pendingPasswordUser = null;
+      document.getElementById('change-password-form').reset();
+      return finishLogin(u, false);
+    }).catch(function (error) {
+      console.error('Ganti kata sandi gagal:', error);
+      authMsg('change-password-error', error.code === 'same_password' ? 'Kata sandi baru harus berbeda dari yang lama.' : authErrorMessage(error));
+    }).finally(function () {
+      btn.disabled = false; btn.textContent = 'Simpan kata sandi baru';
+    });
+  });
+  function currentNipOfPending() {
+    var em = (pendingPasswordUser && pendingPasswordUser.email) || '';
+    return em.split('@')[0].replace(/\D/g, '');
+  }
+  document.getElementById('change-password-logout').addEventListener('click', doLogout);
+
   document.getElementById('profile-setup-logout').addEventListener('click', doLogout);
 
   function doLogout() {
@@ -2526,7 +2970,7 @@
     };
     var client = supabaseClient;
     try { stopRequestsSync(); } catch (e) { console.error('Hentikan sinkronisasi gagal:', e); }
-    currentUser = null; currentLinkedNip = ''; testUser = null; pendingUser = null; pendingProfileUser = null;
+    currentUser = null; currentLinkedNip = ''; testUser = null; pendingUser = null; pendingProfileUser = null; pendingPasswordUser = null;
     clearSessionUser();
     try {
       document.getElementById('login-form').reset();
@@ -3534,15 +3978,15 @@
         break;
       case 'save-approver':
       case 'save-staff-name':
-        if (!canManageAdmin2Settings()) { toast('Hanya Admin 2 yang dapat mengubah data petugas.'); break; }
         var svRole = b.dataset.role || 'approver';
+        if (!canManageStaffRole(svRole)) { toast('Anda tidak berwenang mengubah peran petugas ini.'); break; }
         var svOldNip = b.dataset.nip;
         var svPerson = findStaffByRoleAndNip(svRole, svOldNip) || approverByNip(svOldNip);
         var svNameInput = document.querySelector('.staff-name[data-role="' + svRole + '"][data-nip="' + svOldNip + '"]')
           || document.querySelector('.approver-name[data-nip="' + svOldNip + '"]');
         var svNipInput = document.querySelector('.staff-nip[data-role="' + svRole + '"][data-nip="' + svOldNip + '"]');
         var svNextName = svNameInput ? svNameInput.value.trim() : '';
-        var svNextNip = svNipInput ? svNipInput.value.trim().replace(/\s+/g, ' ') : svOldNip;
+        var svNextNip = svNipInput ? svNipInput.value.replace(/\s+/g, '') : svOldNip;
         if (!svPerson || !svNextName || !svNextNip) {
           toast('Nama dan NIP petugas wajib diisi.');
           break;
@@ -3579,8 +4023,8 @@
         });
         break;
       case 'delete-staff':
-        if (!canManageAdmin2Settings()) { toast('Hanya Admin 2 yang dapat menghapus petugas.'); break; }
         var dlRole = b.dataset.role;
+        if (!canManageStaffRole(dlRole)) { toast('Anda tidak berwenang menghapus peran petugas ini.'); break; }
         var dlNip = b.dataset.nip;
         var dlRoleConfig = additionalStaffRoles[dlRole];
         if (!dlRoleConfig) break;
@@ -3588,7 +4032,8 @@
         var dlPerson = dlRoleConfig.list.filter(function (person) {
           return person.nip.replace(/\s/g, '') === dlKey;
         })[0];
-        if (!dlPerson || dlRoleConfig.additions.indexOf(dlPerson) === -1) {
+        var isAdditional = dlRoleConfig.additions.indexOf(dlPerson) !== -1;
+        if (!dlPerson || (!isAdditional && !(isAdmin1() && dlRole !== 'admin'))) {
           toast('Petugas data bawaan tidak dapat dihapus.');
           break;
         }
@@ -3608,7 +4053,7 @@
           });
         break;
       case 'password-reset':
-        if (!canManageAdmin2Settings()) { toast('Hanya Admin 2 yang dapat meminta reset password.'); break; }
+        if (!canManageAdmin2Settings()) { toast('Hanya Admin 2 yang dapat mereset password.'); break; }
         var resetApprover = approverByNip(id);
         if (!supabaseClient || !resetApprover || !resetApprover.email) {
           toast('Alamat email Supabase penyetuju belum tersedia.');

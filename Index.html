@@ -22,6 +22,13 @@
   a.social-link-icon:hover { transform: translateY(-5px) rotateX(12deg) rotateY(-10deg) scale(1.08); box-shadow: 0 12px 18px -8px rgb(15 23 42 / .35); }
   @keyframes social-icon-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
   @media (prefers-reduced-motion: reduce) { .social-link-icon { animation: none; transition: none; } }
+  @media print {
+    body * { visibility: hidden !important; }
+    #view-activities, #view-activities * { visibility: visible !important; }
+    #view-activities { display: block !important; position: absolute; inset: 0; width: 100%; padding: 0; }
+    #activity-form, #activity-month-control, #activity-print, .activity-actions, #view-activities > div:first-child p { display: none !important; }
+    #activity-report-table th:last-child, #activity-report-table td:last-child { display: none; }
+  }
 </style>
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen">
@@ -37,6 +44,7 @@
     </div>
     <nav id="main-nav" class="hidden flex flex-wrap bg-blue-800 rounded-lg p-1 gap-1 text-sm font-medium" aria-label="Navigasi alur cuti">
       <button data-view="employee" class="nav-btn px-3 py-2 rounded-md text-blue-100 transition">Profil &amp; Pengajuan</button>
+      <button data-view="activities" class="nav-btn px-3 py-2 rounded-md text-blue-100 transition">Laporan Kegiatan</button>
       <button data-view="approver" class="nav-btn px-3 py-2 rounded-md text-blue-100 transition">Halaman Penyetuju</button>
       <button data-view="correspondence" class="nav-btn px-3 py-2 rounded-md text-blue-100 transition">Persuratan</button>
       <button data-view="admin" class="nav-btn px-3 py-2 rounded-md text-blue-100 transition">Admin</button>
@@ -84,7 +92,7 @@
       <div class="text-center mb-6">
         <div class="text-4xl mb-2">🔐</div>
         <h2 class="text-2xl font-bold text-blue-900">Akun Pengguna</h2>
-        <p class="text-sm text-slate-500 mt-1">Masuk dengan akun Anda, atau daftar sendiri jika belum punya akun.</p>
+        <p class="text-sm text-slate-500 mt-1">Masuk dengan email atau NIP yang sudah tertaut ke akun Anda, menggunakan kata sandi yang sama.</p>
       </div>
       <div class="grid grid-cols-2 gap-1 bg-slate-100 rounded-lg p-1 mb-5 text-sm font-semibold">
         <button type="button" id="tab-login" class="auth-tab active px-3 py-2 rounded-md text-slate-600 transition">Masuk</button>
@@ -93,12 +101,12 @@
 
       <form id="login-form" class="space-y-4" novalidate autocomplete="off">
         <div>
-          <label class="lb" for="login-email">Email</label>
-          <input id="login-email" class="inp" type="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="nama@email.com" required>
+          <label class="lb" for="login-email">Email atau NIP</label>
+          <input id="login-email" class="inp" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" placeholder="Email atau NIP" required>
         </div>
         <div>
           <label class="lb" for="login-password">Kata sandi</label>
-          <input id="login-password" class="inp" type="password" autocomplete="off" required>
+          <input id="login-password" class="inp" type="password" autocomplete="current-password" required>
         </div>
         <p id="login-info" class="hidden"></p>
         <p id="login-error" class="hidden"></p>
@@ -128,6 +136,29 @@
       </form>
 
       <button type="button" data-view="home" class="go-btn mt-4 text-sm text-blue-700 hover:underline">&larr; Kembali ke Beranda</button>
+    </div>
+  </section>
+
+  <section id="view-change-password" class="view">
+    <div class="max-w-xl mx-auto bg-white rounded-2xl shadow p-6 md:p-8">
+      <div class="text-center mb-6">
+        <div class="text-4xl mb-2">🔑</div>
+        <h2 class="text-2xl font-bold text-blue-900">Ganti Kata Sandi</h2>
+        <p class="text-sm text-slate-500 mt-1">Demi keamanan, kata sandi awal (NIP) harus diganti sebelum Anda dapat menggunakan aplikasi.</p>
+      </div>
+      <form id="change-password-form" class="space-y-4" novalidate>
+        <div>
+          <label class="lb" for="change-password-new">Kata sandi baru (min. 8 karakter, bukan NIP)</label>
+          <input id="change-password-new" class="inp" type="password" autocomplete="new-password" required>
+        </div>
+        <div>
+          <label class="lb" for="change-password-new2">Ulangi kata sandi baru</label>
+          <input id="change-password-new2" class="inp" type="password" autocomplete="new-password" required>
+        </div>
+        <p id="change-password-error" class="hidden"></p>
+        <button id="change-password-submit" type="submit" class="w-full bg-blue-700 hover:bg-blue-800 text-white font-semibold py-2.5 rounded-lg transition">Simpan kata sandi baru</button>
+      </form>
+      <button type="button" id="change-password-logout" class="mt-4 text-sm text-red-700 hover:underline">Keluar dari akun</button>
     </div>
   </section>
 
@@ -283,6 +314,56 @@
     </div>
   </section>
 
+  <section id="view-activities" class="view">
+    <div class="mb-5">
+      <h2 class="text-2xl font-bold text-blue-900">Laporan Kegiatan Harian</h2>
+      <p class="text-sm text-slate-500">Catat kegiatan dan output setiap tanggal. Laporan tersimpan di akun Anda, sedangkan foto disimpan di perangkat ini.</p>
+    </div>
+    <div class="bg-white rounded-xl shadow p-5 mb-5">
+      <div id="activity-employee-summary" class="mb-4 text-sm text-slate-600"></div>
+      <div id="activity-month-control" class="flex flex-wrap items-end gap-3 mb-5">
+        <div>
+          <label class="block text-sm font-medium mb-1" for="activity-month">Bulan laporan</label>
+          <input id="activity-month" type="month" class="inp">
+        </div>
+        <button type="button" id="activity-print" class="rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-100">Cetak / Simpan PDF</button>
+      </div>
+      <form id="activity-form" class="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <h3 id="activity-form-title" class="font-semibold text-blue-900">Tambah kegiatan harian</h3>
+        <div>
+          <label class="block text-sm font-medium mb-1" for="activity-date">Hari / tanggal</label>
+          <input id="activity-date" type="date" required class="inp max-w-sm">
+        </div>
+        <div class="grid md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium mb-1" for="activity-description">Kegiatan</label>
+            <textarea id="activity-description" required maxlength="2000" rows="4" class="inp w-full" placeholder="Jelaskan kegiatan yang dilakukan"></textarea>
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1" for="activity-output">Output</label>
+            <textarea id="activity-output" required maxlength="2000" rows="4" class="inp w-full" placeholder="Jelaskan hasil atau output kegiatan"></textarea>
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1" for="activity-photo">Foto kegiatan (opsional)</label>
+          <input id="activity-photo" type="file" accept="image/*" capture="environment" class="block w-full max-w-xl rounded-lg border border-slate-300 bg-white p-2 text-sm">
+          <p class="mt-1 text-xs text-slate-500">Foto kamera disimpan di folder khusus aplikasi pada perangkat. Salinan lokal aplikasi juga tersedia saat laporan dibuka di perangkat yang sama.</p>
+          <div id="activity-photo-preview" class="mt-3"></div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="activity-save" type="submit" class="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">Simpan kegiatan</button>
+          <button id="activity-cancel-edit" type="button" class="hidden rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Batal mengubah</button>
+          <button id="activity-new" type="button" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Kosongkan formulir</button>
+        </div>
+        <p id="activity-message" class="hidden rounded-lg border px-3 py-2 text-sm" role="status"></p>
+      </form>
+    </div>
+    <div class="bg-white rounded-xl shadow p-5">
+      <h3 id="activity-report-heading" class="mb-4 text-lg font-semibold text-blue-900">Daftar kegiatan bulanan</h3>
+      <div id="activity-report-table"></div>
+    </div>
+  </section>
+
   <!-- ADMIN VIEW -->
   <section id="view-admin" class="view">
     <div class="mb-5">
@@ -341,6 +422,15 @@
         </div>
       </div>
     </details>
+    <details class="adm-sec bg-white rounded-xl shadow" data-sec="unit-heads"><summary class="adm-sum flex items-center justify-between gap-3 cursor-pointer select-none px-5 py-4 rounded-xl"><span class="min-w-0"><span class="block font-semibold text-lg text-blue-900">Rute Penyetuju per Unit</span><span class="block text-xs text-slate-500">Tetapkan kepala unit yang menerima pengajuan sebagai penyetuju</span></span><span class="flex items-center gap-2 shrink-0"><span class="adm-state text-xs font-medium text-blue-700"></span><svg class="adm-chev h-5 w-5 text-slate-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.2 7.7a1 1 0 0 1 1.4 0L10 11.1l3.4-3.4a1 1 0 1 1 1.4 1.4l-4.1 4.1a1 1 0 0 1-1.4 0L5.2 9.1a1 1 0 0 1 0-1.4z" clip-rule="evenodd"/></svg></span></summary>
+      <div class="px-5 pb-5">
+        <p class="text-sm text-slate-600 mb-4">Pilih pegawai dari nominatif. Pegawai terpilih otomatis mendapat peran penyetuju. Perubahan berlaku untuk pengajuan baru; pengajuan yang sedang berjalan tetap memakai rute sebelumnya. Pertahankan petugas lama sampai antrean lama selesai.</p>
+        <div id="admin-unit-heads-table" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"></div>
+        <div class="flex flex-wrap items-center gap-3 mt-4">
+          <button type="button" data-action="save-unit-heads" class="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">Simpan Rute Penyetuju</button>
+        </div>
+      </div>
+    </details>
     <details class="adm-sec bg-white rounded-xl shadow" data-sec="staff"><summary class="adm-sum flex items-center justify-between gap-3 cursor-pointer select-none px-5 py-4 rounded-xl"><span class="min-w-0"><span class="block font-semibold text-lg text-blue-900">Data Penyetuju &amp; Akun</span><span class="block text-xs text-slate-500">Penyetuju, admin, dan persuratan dikenali dari NIP; tambah petugas dan ubah nama</span></span><span class="flex items-center gap-2 shrink-0"><span class="adm-state text-xs font-medium text-blue-700"></span><svg class="adm-chev h-5 w-5 text-slate-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.2 7.7a1 1 0 0 1 1.4 0L10 11.1l3.4-3.4a1 1 0 1 1 1.4 1.4l-4.1 4.1a1 1 0 0 1-1.4 0L5.2 9.1a1 1 0 0 1 0-1.4z" clip-rule="evenodd"/></svg></span></summary>
       <div class="px-5 pb-5">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -368,7 +458,7 @@
       </div>
       <p class="text-sm text-slate-600 mt-1 mb-4">Perbarui nama petugas. Akun penyetuju, admin, dan persuratan dikenali dari NIP yang dipakai saat mendaftar, jadi email tidak perlu diisi.</p>
       <p class="text-xs text-amber-700 bg-amber-50 rounded-lg p-3 mb-4">Password tidak dapat dilihat. Jika penyetuju lupa password, minta ia memakai tautan "Lupa kata sandi?" di halaman masuk.</p>
-      <p class="text-xs text-slate-500 mb-4">Perubahan nama penyetuju tersimpan di server dan tersinkron antar perangkat; perubahan tidak mengubah akun Auth.</p>
+      <p class="text-xs text-slate-500 mb-4">Admin 1 dapat mengelola penyetuju dan Persuratan; Admin 2 tetap mengelola akun Admin. Untuk mengganti penyetuju aktif, ubah rute unit terlebih dahulu dan pertahankan petugas lama sampai antrean sebelumnya selesai.</p>
       <div id="admin2-approver-table"></div>
       </div>
     </details>
