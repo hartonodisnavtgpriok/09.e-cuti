@@ -16,7 +16,7 @@
     return null;
   }
 
-  var testUser = null, testApplicant = null;
+  var testUser = null, testApplicant = null, testModeToken = '', testModeTimer = null;
   function activeUser() { return (testUser && isAdmin2()) ? testUser : currentUser; }
   var appConfig = window.ECUTI_CONFIG || {};
   var supabaseUrl = appConfig.supabaseUrl || '';
@@ -29,7 +29,18 @@
     } else if (!window.supabase || !window.supabase.createClient) {
       supabaseInitError = 'Supabase tidak dapat dimuat. Periksa koneksi internet lalu muat ulang halaman.';
     } else {
-      supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
+      supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey, {
+        global: { fetch: function (input, init) {
+          var options = Object.assign({}, init || {});
+          var headers = new Headers(options.headers || (input instanceof Request ? input.headers : undefined));
+          var url = typeof input === 'string' ? input : input.url;
+          if (testModeToken && new URL(url, window.location.href).origin === new URL(supabaseUrl).origin) {
+            headers.set('x-ecuti-test', testModeToken);
+          }
+          options.headers = headers;
+          return window.fetch(input, options);
+        } }
+      });
     }
   } catch (error) {
     console.error('Supabase gagal diinisialisasi:', error);
@@ -89,53 +100,48 @@
       });
     } catch (e) { return []; }
   }
-  function save(list) {
+  async function save(list) {
     if (!supabaseClient) { toast(supabaseInitError || 'Supabase tidak tersedia. Muat ulang halaman.'); return false; }
+    if (!requestsLoaded) { toast('Data pengajuan belum berhasil dimuat. Muat ulang halaman.'); return false; }
+    if (requestWriteInFlight) { toast('Penyimpanan sebelumnya masih berlangsung.'); return false; }
+    requestWriteInFlight = true;
     try {
       var next = JSON.parse(JSON.stringify(list));
-      var prevById = {}, seen = {}, writes = 0;
-      reqCache.forEach(function (r) { prevById[r.id] = JSON.stringify(r); });
-      var changed = [];
-      var deleted = [];
+      var prevById = {}, displayById = {}, seen = {}, changed = [], deleted = [];
+      reqCache.forEach(function (r) { prevById[r.id] = r; });
+      load().forEach(function (r) { displayById[r.id] = JSON.stringify(r); });
       next.forEach(function (r) {
         seen[r.id] = true;
-        if (prevById[r.id] !== JSON.stringify(r)) {
-          changed.push({ id: r.id, data: r });
-          writes++;
+        if (displayById[r.id] !== JSON.stringify(r)) {
+          changed.push({ id: r.id, data: r, expected: prevById[r.id] || null });
         }
       });
       reqCache.forEach(function (r) {
-        if (!seen[r.id]) { deleted.push(r.id); writes++; }
+        if (!seen[r.id]) deleted.push({ id: r.id, expected: r });
       });
-      reqCache = next;
-      reqJson = JSON.stringify(next);
-      if (writes) {
-        requestWriteQueue = requestWriteQueue.then(async function () {
-          if (changed.length) {
-            var upsertResult = await supabaseClient.from('leave_requests').upsert(changed);
-            if (upsertResult.error) throw upsertResult.error;
-          }
-          if (deleted.length) {
-            var deleteResult = await supabaseClient.from('leave_requests').delete().in('id', deleted);
-            if (deleteResult.error) throw deleteResult.error;
-          }
-        }).catch(function (error) {
-          console.error('Data pengajuan gagal disimpan ke Supabase:', error);
-          toast('Data gagal disimpan ke server (' + (error.code || error.message || 'error') + ').');
-          return false;
+      if (changed.length || deleted.length) {
+        var result = await supabaseClient.rpc('save_leave_request_changes', {
+          p_changes: changed, p_deletes: deleted
         });
+        if (result.error) throw result.error;
+        if (!await loadRequestsFromServer()) {
+          toast('Data tersimpan, tetapi pembaruan daftar gagal. Muat ulang halaman.');
+        }
       }
       return true;
     } catch (error) {
-      console.error('Data pengajuan tidak dapat disimpan:', error);
-      toast('Data pengajuan gagal disimpan.');
+      console.error('Data pengajuan gagal disimpan ke Supabase:', error);
+      toast('Data gagal disimpan ke server (' + (error.message || error.code || 'error') + ').');
+      await loadRequestsFromServer();
       return false;
+    } finally {
+      requestWriteInFlight = false;
     }
   }
 
   /* ---------- Sinkronisasi Supabase (data pengajuan dipakai bersama semua akun) ---------- */
   var reqCache = [], reqJson = '[]', reqUnsub = null, pendingRender = false;
-  var requestWriteQueue = Promise.resolve();
+  var requestWriteInFlight = false, requestsLoaded = false, requestLoadVersion = 0;
   function safeRender() {
     var a = document.activeElement;
     if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { pendingRender = true; return; }
@@ -153,7 +159,7 @@
     if (!supabaseClient || reqUnsub) return;
     var channel = supabaseClient.channel('leave-requests')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'leave_requests' }, function () {
-        loadRequestsFromServer();
+        if (!requestWriteInFlight) loadRequestsFromServer();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'leave_balances' }, function () {
         loadLeaveBalancesFromServer().then(function (loaded) { if (loaded && currentUser) safeRender(); });
@@ -171,21 +177,30 @@
     loadRequestsFromServer();
   }
   async function loadRequestsFromServer() {
-    if (!supabaseClient) return;
+    if (!supabaseClient || !currentUser) return false;
+    var version = ++requestLoadVersion;
+    var userId = currentUser.uid;
     try {
       var result = await supabaseClient.from('leave_requests').select('id,data');
       if (result.error) throw result.error;
+      if (version !== requestLoadVersion || !currentUser || currentUser.uid !== userId) return false;
       reqCache = (result.data || []).map(function (row) { return row.data; })
         .sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
       reqJson = JSON.stringify(reqCache);
+      requestsLoaded = true;
       safeRender();
+      return true;
     } catch (error) {
+      if (version === requestLoadVersion) requestsLoaded = false;
       console.error('Gagal memuat data pengajuan dari Supabase:', error);
       toast('Gagal memuat data dari server (' + (error.code || error.message || 'error') + ').');
+      return false;
     }
   }
   function stopRequestsSync() {
     if (reqUnsub) { reqUnsub(); reqUnsub = null; }
+    requestLoadVersion++;
+    requestsLoaded = false;
     reqCache = []; reqJson = '[]';
   }
 
@@ -412,7 +427,7 @@
       var act = r.status === 'pending_admin_issue'
         ? btn('admin-issue', r.id, 'Terbitkan Surat', 'ok')
         : '<span class="text-xs text-slate-400">Sudah diproses</span>';
-      if (adminTab === 'incoming' && currentUser && currentUser.role === 'admin' && currentUser.nip === ADMINS[0].nip) {
+      if (adminTab === 'incoming' && isAdmin1()) {
         act = btn('admin-edit-request', r.id, 'Edit Pengajuan', 'ok');
       }
       if (canExportExcel()) act += '<div class="mt-2">' + btn('export', r.id, '⬇ Formulir Excel', 'ex') + '</div>';
@@ -561,7 +576,7 @@
     fdEl('fd-end').addEventListener('change', fdRefreshDates);
     fdEl('fd-cancel').addEventListener('click', closeFirstDecisionModal);
     fdModal.addEventListener('click', function (e) { if (e.target === fdModal) closeFirstDecisionModal(); });
-    fdEl('fd-submit').addEventListener('click', function () {
+    fdEl('fd-submit').addEventListener('click', async function () {
       var key = fdEl('fd-template').value, t = FD_TEMPLATES[key], r = fdCurrentRequest();
       var me = activeUser(), note = fdEl('fd-note').value.trim();
       if (!t) { fdError('Pilih template catatan terlebih dahulu.'); return; }
@@ -577,7 +592,7 @@
         if (nNew >= nOld) { fdError('Jumlah hari kerja baru (' + nNew + ') harus kurang dari semula (' + nOld + ').'); return; }
       }
       var snapshot = r, approverName = me.name, nowTs = Date.now();
-      var ok = update(fdRequestId, 'pending_direct', function (x) {
+      var ok = await update(fdRequestId, 'pending_direct', function (x) {
         if (t.kind === 'return') {
           x.status = 'draft';
           x.returnedBy = approverName; x.returnedAt = nowTs; x.returnedNote = note;
@@ -665,7 +680,7 @@
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && !letterNumberModal.classList.contains('hidden')) closeLetterNumberModal();
   });
-  document.getElementById('letter-number-form').addEventListener('submit', function (e) {
+  document.getElementById('letter-number-form').addEventListener('submit', async function (e) {
     e.preventDefault();
     var user = activeUser();
     if (!user || user.role !== 'correspondence') {
@@ -694,7 +709,7 @@
       return;
     }
     var numberedReq = load().filter(function (r) { return r.id === id; })[0];
-    var issued = update(id, 'pending_correspondence', function (r) {
+    var issued = await update(id, 'pending_correspondence', function (r) {
       r.letterNumberPart = numberPart;
       r.letterNumber = number;
       r.letterNumberIssuedAt = issuedAt;
@@ -1099,11 +1114,46 @@
     return result;
   }
   function buildRequestObject(prof, data, route, status) { var draftIdEl = document.getElementById('f-draft-id'); var id = (draftIdEl && draftIdEl.value) ? draftIdEl.value : ('r' + Date.now() + Math.floor(Math.random() * 1000)); return { id: id, name: prof.n, type: data.type, start: data.start, end: data.end, reason: data.reason, nip: prof.nip, masa: masaKerja(prof.nip), jabatan: prof.j, alamat: data.alamat, telp: data.telp, atasan: route.first, atasanNip: data.atasanNip, sig: cv.toDataURL('image/png'), signatureProvided: inked, unit: prof.unit, unitCode: prof.unitCode, firstApprover: route.first, firstApproverPosition: route.firstPosition, secondApprover: route.second, secondApproverPosition: route.secondPosition, status: status, createdAt: Date.now(), updatedAt: Date.now(), requestedBy: prof.nip, attachments: ATTACH_REQS[data.type] ? attachState.slice() : [] }; }
-  function saveAsDraft() { var errEl = document.getElementById('form-error'); errEl.classList.add('hidden'); var user = activeUser(); var prof = testUser ? (document.getElementById('f-nip').value ? testApplicant : null) : applicantProfile(user); if (!user || !prof) { errEl.textContent = 'Silakan masuk terlebih dahulu.'; errEl.classList.remove('hidden'); return; } var data = collectFormData(); if (!data.start || !data.end) { errEl.textContent = 'Tanggal mulai dan selesai wajib diisi untuk draft.'; errEl.classList.remove('hidden'); return; } var route = resolveRoute(prof); var list = load(); var draftIdEl = document.getElementById('f-draft-id'); var existingId = draftIdEl ? draftIdEl.value : null; var newReq = buildRequestObject(prof, data, route, 'draft'); if (existingId) { var found=false; list = list.map(function(r){ if (r.id === existingId) { found=true; newReq.createdAt = r.createdAt; return newReq; } return r; }); if (!found) list.push(newReq); } else { list.push(newReq); } if (!save(list)) return; form.reset(); clearSig(); if (draftIdEl) draftIdEl.value=''; editingDraftId=null; fillApplicant(); renderAll(); toast('Draft berhasil disimpan.'); showView('employee'); empShow('history'); }
-  form.addEventListener('submit', function (e) { e.preventDefault(); var errEl = document.getElementById('form-error'); errEl.classList.add('hidden'); var vres = validateForm(true); if (!vres.ok) { errEl.textContent = vres.msg; errEl.classList.remove('hidden'); if (vres.needLogin) showView(vres.prof ? 'employee' : 'login'); return; } var prof = vres.prof, data = vres.data, route = vres.route; var list = load(); var draftIdEl = document.getElementById('f-draft-id'); var existingId = draftIdEl ? draftIdEl.value : null; var newReq = buildRequestObject(prof, data, route, 'pending_direct'); if (existingId) { list = list.map(function(r){ if (r.id === existingId) { newReq.createdAt = r.createdAt; return newReq; } return r; }); } else { list.push(newReq); } if (!save(list)) return; form.reset(); clearSig(); fillApplicant(); if (draftIdEl) draftIdEl.value=''; editingDraftId=null; renderAll(); toast('Pengajuan terkirim kepada ' + (route.first || 'penyetuju tahap 1') + '.'); notifyByNip(nipFromName(route.first, APPROVERS), 'Pengajuan cuti baru', prof.n + ' mengajukan cuti ' + (TYPE_LABEL[data.type] || data.type) + ' menunggu persetujuan Anda (Tahap 1).'); showView('employee'); empShow('history'); });
+  async function saveAsDraft() {
+    var errEl = document.getElementById('form-error'); errEl.classList.add('hidden');
+    var user = activeUser();
+    var prof = testUser ? (document.getElementById('f-nip').value ? testApplicant : null) : applicantProfile(user);
+    if (!user || !prof) { errEl.textContent = 'Silakan masuk terlebih dahulu.'; errEl.classList.remove('hidden'); return; }
+    var data = collectFormData();
+    if (!data.start || !data.end) { errEl.textContent = 'Tanggal mulai dan selesai wajib diisi untuk draft.'; errEl.classList.remove('hidden'); return; }
+    var route = resolveRoute(prof), list = load(), draftIdEl = document.getElementById('f-draft-id');
+    var existingId = draftIdEl ? draftIdEl.value : null, newReq = buildRequestObject(prof, data, route, 'draft');
+    if (existingId) {
+      var found = false;
+      list = list.map(function (r) { if (r.id === existingId) { found = true; newReq.createdAt = r.createdAt; return newReq; } return r; });
+      if (!found) { toast('Draft tidak ditemukan. Muat ulang halaman.'); return; }
+    } else list.push(newReq);
+    if (!await save(list)) return;
+    form.reset(); clearSig(); if (draftIdEl) draftIdEl.value = ''; editingDraftId = null;
+    fillApplicant(); renderAll(); toast('Draft berhasil disimpan.'); showView('employee'); empShow('history');
+  }
+  form.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var errEl = document.getElementById('form-error'); errEl.classList.add('hidden');
+    var vres = validateForm(true);
+    if (!vres.ok) { errEl.textContent = vres.msg; errEl.classList.remove('hidden'); if (vres.needLogin) showView(vres.prof ? 'employee' : 'login'); return; }
+    var prof = vres.prof, data = vres.data, route = vres.route, list = load();
+    var draftIdEl = document.getElementById('f-draft-id'), existingId = draftIdEl ? draftIdEl.value : null;
+    var newReq = buildRequestObject(prof, data, route, 'pending_direct');
+    if (existingId) {
+      var found = false;
+      list = list.map(function (r) { if (r.id === existingId) { found = true; newReq.createdAt = r.createdAt; return newReq; } return r; });
+      if (!found) { toast('Draft tidak ditemukan. Muat ulang halaman.'); return; }
+    } else list.push(newReq);
+    if (!await save(list)) return;
+    form.reset(); clearSig(); fillApplicant(); if (draftIdEl) draftIdEl.value = ''; editingDraftId = null;
+    renderAll(); toast('Pengajuan terkirim kepada ' + (route.first || 'penyetuju tahap 1') + '.');
+    notifyByNip(nipFromName(route.first, APPROVERS), 'Pengajuan cuti baru', prof.n + ' mengajukan cuti ' + (TYPE_LABEL[data.type] || data.type) + ' menunggu persetujuan Anda (Tahap 1).');
+    showView('employee'); empShow('history');
+  });
   var draftBtn = document.getElementById('btn-save-draft'); if (draftBtn) draftBtn.addEventListener('click', function(){ saveAsDraft(); });
   window.editDraft = function(id) { var r = load().filter(function(x){ return x.id === id && x.status === 'draft'; })[0]; if (!r) { toast('Draft tidak ditemukan.'); return; } showView('employee'); empShow('form'); setTimeout(function(){ document.getElementById('f-name').value = r.name || ''; document.getElementById('f-nip').value = r.nip || ''; document.getElementById('f-jab').value = r.jabatan || ''; document.getElementById('f-masa').value = r.masa || ''; document.getElementById('f-type').value = r.type || 'Annual'; document.getElementById('f-start').value = r.start || ''; document.getElementById('f-end').value = r.end || ''; document.getElementById('f-reason').value = r.reason || ''; document.getElementById('f-alamat').value = r.alamat || ''; document.getElementById('f-telp').value = r.telp || ''; document.getElementById('f-atasan').value = r.firstApprover || ''; document.getElementById('f-atasan-nip').value = r.atasanNip || ''; var draftIdEl = document.getElementById('f-draft-id'); if (draftIdEl) draftIdEl.value = r.id; editingDraftId = r.id; attachState = (r.attachments || []).slice(); renderAttachSection(); if (typeof updateHariKerjaInfo === 'function') updateHariKerjaInfo(); if (typeof updateRuleWarning === 'function') updateRuleWarning(); toast('Draft dimuat.'); },200); };
-  window.sendDraft = function(id) {
+  window.sendDraft = async function(id) {
     var list = load();
     var request = list.filter(function (item) { return item.id === id && item.status === 'draft'; })[0];
     if (!request) { toast('Draft tidak ditemukan.'); return; }
@@ -1138,17 +1188,11 @@
     request.status = 'pending_direct';
     request.createdAt = Date.now();
     request.updatedAt = Date.now();
-    if (!save(list)) return;
-    requestWriteQueue.then(function (saved) {
-      if (!saved) {
-        loadRequestsFromServer();
-        return;
-      }
-      renderAll();
-      toast('Draft berhasil dikirim kepada ' + result.route.first + '.');
-      notifyByNip(nipFromName(result.route.first, APPROVERS), 'Pengajuan cuti baru (dari draft)',
-        prof.n + ' mengajukan cuti ' + (TYPE_LABEL[request.type] || request.type));
-    });
+    if (!await save(list)) return;
+    renderAll();
+    toast('Draft berhasil dikirim kepada ' + result.route.first + '.');
+    notifyByNip(nipFromName(result.route.first, APPROVERS), 'Pengajuan cuti baru (dari draft)',
+      prof.n + ' mengajukan cuti ' + (TYPE_LABEL[request.type] || request.type));
   };
 
 
@@ -1769,7 +1813,7 @@
     var countEl = document.getElementById('nom-count');
     var searchEl = document.getElementById('nom-search');
     var tahunEl = document.getElementById('nom-tahun');
-    var nomReqs = null;
+    var nomReqs = null, nomBaseline = [];
     var unitOptions = Object.keys(UNIT_LABEL).map(function (code) { return { code: code, label: UNIT_LABEL[code] }; });
 
     function unitSelect(selectedCode) {
@@ -1825,6 +1869,7 @@
     }
     function renderNominatif() {
       nomReqs = load();
+      nomBaseline = EMP.map(function (person) { return Object.assign({}, person); });
       var currentYear = parseInt(tahunEl.value, 10) || new Date().getFullYear();
       var head = '<table class="min-w-full text-sm"><thead class="sticky top-0 bg-slate-100 z-10"><tr class="text-left"><th class="p-2 text-center">No</th><th class="p-2">Nama</th><th class="p-2">Jabatan</th><th class="p-2">NIP</th><th class="p-2">Unit Kerja</th><th id="nom-n2-heading" class="p-2 text-center">N-2 (' + (currentYear - 2) + ')</th><th id="nom-n1-heading" class="p-2 text-center">N-1 (' + (currentYear - 1) + ')</th><th id="nom-n-heading" class="p-2 text-center">N (' + currentYear + ')</th><th class="p-2 text-center">Cuti Aktif</th><th class="p-2">Aksi</th></tr></thead><tbody id="nom-body">';
       tableEl.innerHTML = head + EMP.map(function (e, i) { return rowHtml(e, i + 1); }).join('') + '</tbody></table>';
@@ -1994,70 +2039,66 @@
         }
       });
       if (!supabaseClient) { toast('Server belum terhubung, nominatif tidak dapat disimpan.'); return; }
-      var rosterChanged = rows.some(function (tr) {
-        return tr.dataset.removed === '1' ||
-          tr.dataset.dirty === '1' ||
-          (tr.dataset.new === '1' && tr.querySelector('.nom-name').value.trim());
-      });
-      if (!rosterChanged && !balanceRows.length) { toast('Tidak ada perubahan untuk disimpan.'); return; }
-      if (removedNames.length && !confirm('Pegawai berikut akan dihapus dari nominatif dan otomatis dihapus dari seluruh sistem (akun tidak bisa masuk lagi, peran penyetuju/persuratan dicabut):\n\n- ' + removedNames.join('\n- ') + '\n\nAdmin dapat menambahkannya kembali kapan saja. Lanjutkan?')) return;
-      var rosterRows = rows.filter(function (tr) { return tr.dataset.removed !== '1'; }).map(function (tr) {
-        var employee = BASE_EMP.filter(function (person) {
+      var rosterRows = [];
+      rows.forEach(function (tr) {
+        if (tr.dataset.removed === '1') return;
+        var isNew = tr.dataset.new === '1';
+        if (!isNew && tr.dataset.dirty !== '1') return;
+        var name = tr.querySelector('.nom-name').value.trim().replace(/\s+/g, ' ');
+        var nip = cleanNip(tr);
+        if (isNew && !name && !nip) return;
+        var employee = nomBaseline.filter(function (person) {
           return nipKey(person.origNip || person.nip) === nipKey(tr.dataset.orig || tr.dataset.nip);
         })[0];
-        return {
-          orig_nip: tr.dataset.new === '1' ? '' : (tr.dataset.orig || tr.dataset.nip),
-          nip: cleanNip(tr),
-          name: tr.querySelector('.nom-name').value.trim().replace(/\s+/g, ' '),
+        if (!isNew && !employee) { errors.push('Direktori telah berubah. Muat ulang halaman sebelum menyimpan.'); return; }
+        var row = {
+          orig_nip: isNew ? '' : (tr.dataset.orig || tr.dataset.nip),
+          nip: nip,
+          name: name,
           jabatan: tr.querySelector('.nom-jab').value.trim(),
           unit_code: tr.querySelector('.nom-unit').value,
           atasan_code: employee ? (employee.atasanCode || employee.unitCode) : tr.querySelector('.nom-unit').value
         };
+        if (isNew || nipKey(employee.nip) !== nipKey(row.nip) || employee.n !== row.name ||
+          employee.j !== row.jabatan || employee.unitCode !== row.unit_code) rosterRows.push(row);
       });
+      if (errors.length) { toast(errors[0]); return; }
       var deletedNips = rows.filter(function (tr) {
         return tr.dataset.new !== '1' && tr.dataset.removed === '1';
       }).map(function (tr) { return tr.dataset.orig || tr.dataset.nip; });
+      var rosterChanged = !!(rosterRows.length || deletedNips.length);
+      if (!rosterChanged && !balanceRows.length) { toast('Tidak ada perubahan untuk disimpan.'); return; }
+      if (removedNames.length && !confirm('Pegawai berikut akan dihapus dari nominatif dan otomatis dihapus dari seluruh sistem (akun tidak bisa masuk lagi, peran penyetuju/persuratan dicabut):\n\n- ' + removedNames.join('\n- ') + '\n\nAdmin dapat menambahkannya kembali kapan saja. Lanjutkan?')) return;
       var saveBtn = document.getElementById('nom-save');
+      var staleKeys = removedKeys.concat(nipChanges.map(function (ch) { return nipKey(ch.oldNip); }));
+      var saved = false;
       saveBtn.disabled = true;
-      var rosterSave = rosterChanged
-        ? supabaseClient.rpc('admin_save_roster', { p_rows: rosterRows, p_delete: deletedNips }).then(function (res) {
-            if (res.error) throw res.error;
-            directoryLoaded = false;
-            return loadDirectoryFromServer();
-          })
-        : Promise.resolve();
-      rosterSave.then(function () {
-        /* sisa cuti: hapus data pegawai yang dihapus / berganti NIP */
-        var staleKeys = removedKeys.concat(nipChanges.map(function (ch) { return nipKey(ch.oldNip); }));
-        var delStale = Promise.resolve();
-        if (staleKeys.length) {
-          staleKeys.forEach(function (key) { delete leaveBalances[key]; });
-          delStale = Promise.resolve(supabaseClient.from('leave_balances').delete().in('nip', staleKeys))
-            .then(function (res) { if (res && res.error) console.warn('Sisa cuti lama tidak terhapus:', res.error); })
-            .catch(function (err) { console.warn('Sisa cuti lama tidak terhapus:', err); });
+      supabaseClient.rpc('admin_save_roster_and_balances', {
+        p_roster_rows: rosterRows, p_delete_nips: deletedNips, p_balance_rows: balanceRows,
+        p_stale_nips: staleKeys, p_update_roster: rosterChanged
+      }).then(function (result) {
+        if (result.error) throw result.error;
+        saved = true;
+        staleKeys.forEach(function (key) { delete leaveBalances[key]; });
+        balanceRows.forEach(function (row) { leaveBalances[row.nip] = row.data; });
+        cacheLocal(LEAVE_BAL_KEY, leaveBalances);
+        if (rosterChanged) {
+          directoryLoaded = false;
+          return loadDirectoryFromServer();
         }
-        return delStale.then(function () {
-          if (!balanceRows.length) { cacheLocal(LEAVE_BAL_KEY, leaveBalances); return { ok: true }; }
-          return supabaseClient.from('leave_balances').upsert(balanceRows).then(function (res) {
-            if (res.error) throw res.error;
-            balanceRows.forEach(function (r) { leaveBalances[r.nip] = r.data; });
-            cacheLocal(LEAVE_BAL_KEY, leaveBalances);
-            return { ok: true };
-          });
-        });
-      }).then(function (r) {
-        if (r && r.ok) {
-          var parts = [];
-          if (rosterChanged) parts.push('daftar pegawai');
-          if (balanceRows.length) parts.push(balanceRows.length + ' sisa cuti');
-          toast('Nominatif tersimpan (' + parts.join(' + ') + ').');
-          renderNominatif();
-          renderLeaveBalanceAdmin();
-          hitungSaldoCuti();
-        }
+      }).then(function () {
+        var parts = [];
+        if (rosterChanged) parts.push('daftar pegawai');
+        if (balanceRows.length) parts.push(balanceRows.length + ' sisa cuti');
+        toast('Nominatif tersimpan (' + parts.join(' + ') + ').');
+        renderNominatif();
+        renderLeaveBalanceAdmin();
+        hitungSaldoCuti();
       }).catch(function (error) {
-        console.error('Nominatif gagal disimpan:', error);
-        toast('Nominatif atau sisa cuti gagal disimpan (' + (error.code || error.message || 'error') + '). Pastikan akun Anda terdaftar sebagai Admin 1.');
+        console.error('Nominatif gagal diproses:', error);
+        toast(saved
+          ? 'Nominatif tersimpan, tetapi direktori gagal dimuat ulang. Muat ulang halaman.'
+          : 'Nominatif atau sisa cuti gagal disimpan (' + (error.code || error.message || 'error') + ').');
       }).then(function () { saveBtn.disabled = false; });
     });
   })();
@@ -2225,10 +2266,11 @@
     pickedName = '';
   }
   function isAdmin1() {
-    return currentUser && currentUser.role === 'admin' && currentUser.nip === ADMINS[0].nip;
+    var user = activeUser();
+    return !!(user && ADMINS[0] && user.role === 'admin' && user.nip === ADMINS[0].nip);
   }
   function isAdmin2() {
-    return currentUser && currentUser.role === 'admin' && currentUser.nip === ADMINS[1].nip;
+    return !!(currentUser && ADMINS[1] && currentUser.role === 'admin' && currentUser.nip === ADMINS[1].nip);
   }
   function isAdmin1Or2() {
     var user = activeUser();
@@ -2300,22 +2342,49 @@
   }
   document.getElementById('admin2-test-actor').addEventListener('input', suggestTestActors);
   document.getElementById('admin2-test-role').addEventListener('change', populateTestActors);
-  document.getElementById('btn-start-test').addEventListener('click', function () {
+  document.getElementById('btn-start-test').addEventListener('click', async function () {
     if (!canManageAdmin2Settings()) { toast('Mode uji hanya tersedia untuk akun Admin 2.'); return; }
+    if (testUser || requestWriteInFlight) { toast('Akhiri mode uji atau tunggu penyimpanan selesai.'); return; }
     var role = document.getElementById('admin2-test-role').value;
     var person = findTestActor(role, document.getElementById('admin2-test-actor').value);
     if (!person) { toast('Ketik 3 huruf nama/NIP lalu pilih identitas uji dari saran.'); return; }
-    testApplicant = null;
-    person.uid = currentUser.uid;
-    person.roleLabel = { employee: 'Pegawai', approver: 'Penyetuju', correspondence: 'Persuratan', admin: 'Admin' }[role];
-    testUser = person;
-    document.getElementById('admin2-test-status').textContent = 'Mode uji berjalan sebagai ' + person.name + '.';
-    updatePushButton();
-    fillApplicant();
-    showView(role);
+    var button = this, sessionUser = currentUser;
+    button.disabled = true;
+    try {
+      var result = await supabaseClient.rpc('start_admin2_test', { p_role: role, p_nip: person.nip });
+      if (result.error) throw result.error;
+      if (!result.data || typeof result.data !== 'string') throw new Error('Sesi mode uji tidak tersedia.');
+      if (currentUser !== sessionUser) return;
+      testModeToken = result.data;
+      var token = testModeToken;
+      function expireTestMode() {
+        if (testModeToken !== token) return;
+        if (requestWriteInFlight) { testModeTimer = setTimeout(expireTestMode, 1000); return; }
+        stopTestMode();
+        toast('Mode uji berakhir. Mulai kembali untuk melanjutkan.');
+      }
+      testModeTimer = setTimeout(expireTestMode, 8 * 60 * 60 * 1000 - 30000);
+      testApplicant = null;
+      person.uid = currentUser.uid;
+      person.roleLabel = { employee: 'Pegawai', approver: 'Penyetuju', correspondence: 'Persuratan', admin: 'Admin' }[role];
+      testUser = person;
+      document.getElementById('admin2-test-status').textContent = 'Mode uji berjalan sebagai ' + person.name + '.';
+      updatePushButton();
+      fillApplicant();
+      showView(role);
+    } catch (error) {
+      console.error('Mode uji gagal dimulai:', error);
+      toast('Mode uji gagal dimulai (' + (error.message || error.code || 'error') + ').');
+    } finally {
+      button.disabled = false;
+    }
   });
   function stopTestMode() {
     if (!testUser) return;
+    if (requestWriteInFlight) { toast('Tunggu penyimpanan selesai sebelum mengakhiri mode uji.'); return; }
+    var token = testModeToken;
+    clearTimeout(testModeTimer); testModeTimer = null;
+    testModeToken = '';
     testUser = null; testApplicant = null;
     document.getElementById('admin2-test-status').textContent = '';
     document.getElementById('leave-form').reset();
@@ -2325,6 +2394,12 @@
     updatePushButton();
     fillApplicant();
     showView('admin');
+    if (token) supabaseClient.rpc('stop_admin2_test', { p_token: token }).then(function (result) {
+      if (result.error) throw result.error;
+    }).catch(function (error) {
+      console.error('Sesi mode uji gagal ditutup di server:', error);
+      toast('Sesi mode uji gagal ditutup di server; sesi akan kedaluwarsa otomatis.');
+    });
   }
   document.getElementById('btn-stop-test').addEventListener('click', stopTestMode);
   populateTestActors();
@@ -2649,7 +2724,9 @@
     };
     var client = supabaseClient;
     try { stopRequestsSync(); } catch (e) { console.error('Hentikan sinkronisasi gagal:', e); }
-    currentUser = null; currentLinkedNip = ''; testUser = null; pendingUser = null; pendingProfileUser = null; pendingPasswordUser = null;
+    clearTimeout(testModeTimer); testModeTimer = null;
+    currentUser = null; currentLinkedNip = ''; testUser = null; testApplicant = null; testModeToken = '';
+    pendingUser = null; pendingProfileUser = null; pendingPasswordUser = null;
     clearSessionUser();
     try {
       document.getElementById('login-form').reset();
@@ -3475,7 +3552,7 @@
   });
 
   /* ---------- Actions (event delegation) ---------- */
-  function update(id, expectedStatus, fn, msg, authorize) {
+  async function update(id, expectedStatus, fn, msg, authorize) {
     var list = load();
     var found = false;
     for (var i = 0; i < list.length; i++) {
@@ -3496,7 +3573,7 @@
       }
     }
     if (!found) { toast('Pengajuan tidak ditemukan.'); return false; }
-    if (!save(list)) return false;
+    if (!await save(list)) return false;
     renderAll();
     toast(msg);
     return true;
@@ -3563,7 +3640,7 @@
   requestEditModal.addEventListener('click', function (event) {
     if (event.target === requestEditModal) closeRequestEditModal();
   });
-  document.getElementById('request-edit-form').addEventListener('submit', function (event) {
+  document.getElementById('request-edit-form').addEventListener('submit', async function (event) {
     event.preventDefault();
     var error = document.getElementById('request-edit-error');
     error.classList.add('hidden');
@@ -3579,7 +3656,7 @@
     var secondValue = document.getElementById('request-edit-approver2').value;
     var first = approverByNip(firstValue);
     var second = approverByNip(secondValue);
-    var updated = update(id, 'pending_direct', function (request) {
+    var updated = await update(id, 'pending_direct', function (request) {
       request.name = document.getElementById('request-edit-name').value.trim();
       request.nip = document.getElementById('request-edit-nip').value.trim();
       request.requestedBy = request.nip;
@@ -3606,7 +3683,7 @@
       showView('admin');
     }
   });
-  document.addEventListener('click', function (e) {
+  document.addEventListener('click', async function (e) {
     var b = e.target.closest('[data-action]');
     if (!b) return;
     var id = b.dataset.id;
@@ -3689,10 +3766,10 @@
           p_old_nip: svOldNip,
           p_name: svNextName,
           p_nip: svNextNip
-        }).then(function (result) {
+        }).then(async function (result) {
           if (result.error) throw result.error;
           var requestsUpdated = svRole !== 'approver' ||
-            updateApproverNameReferences(svOldName, svNextName, svOldNip, svNextNip);
+            await updateApproverNameReferences(svOldName, svNextName, svOldNip, svNextNip);
           directoryLoaded = false;
           return loadDirectoryFromServer().then(function () {
             renderAll();
@@ -3763,7 +3840,7 @@
       case 'first-reject':
         var firstRejectingUser = activeUser();
         var firstRejReq = load().filter(function (r) { return r.id === id; })[0];
-        if (update(id, 'pending_direct', function (r) {
+        if (await update(id, 'pending_direct', function (r) {
           r.status = 'rejected'; r.rejectedBy = firstRejectingUser.name; r.rejectedStage = 'first'; r.rejectedAt = Date.now();
         }, 'Pengajuan ditolak pada tahap 1.', function (r) {
           return firstRejectingUser && firstRejectingUser.role === 'approver' && r.firstApprover === firstRejectingUser.name;
@@ -3777,7 +3854,7 @@
       case 'second-approve':
         var secondApproverUser = activeUser();
         var secondReq = load().filter(function (r) { return r.id === id; })[0];
-        if (update(id, 'pending_next', function (r) {
+        if (await update(id, 'pending_next', function (r) {
           r.status = 'pending_correspondence';
           r.secondApprovedAt = Date.now();
           r.secondApprovedBy = secondApproverUser.name;
@@ -3798,7 +3875,7 @@
       case 'second-reject':
         var secondRejectingUser = activeUser();
         var secondRejReq = load().filter(function (r) { return r.id === id; })[0];
-        if (update(id, 'pending_next', function (r) {
+        if (await update(id, 'pending_next', function (r) {
           r.status = 'rejected'; r.rejectedBy = secondRejectingUser.name; r.rejectedStage = 'second'; r.rejectedAt = Date.now();
         }, 'Pengajuan ditolak pada tahap 2.', function (r) {
           return secondRejectingUser && secondRejectingUser.role === 'approver' && r.secondApprover === secondRejectingUser.name;
@@ -3816,10 +3893,10 @@
         if (typeof window.sendDraft === 'function') window.sendDraft(id);
         break;
       case 'delete-draft':
-        if (confirm('Hapus draft ini?')) { var l = load().filter(function(x){ return x.id !== id; }); if (save(l)) { renderAll(); toast('Draft dihapus.'); } }
+        if (confirm('Hapus draft ini?')) { var l = load().filter(function(x){ return x.id !== id; }); if (await save(l)) { renderAll(); toast('Draft dihapus.'); } }
         break;
       case 'cancel-request':
-        if (confirm('Batalkan pengajuan ini?')) { var ll = load().filter(function(x){ return x.id !== id; }); if (save(ll)) { renderAll(); toast('Pengajuan dibatalkan.'); } }
+        if (confirm('Batalkan pengajuan ini?')) { var ll = load().filter(function(x){ return x.id !== id; }); if (await save(ll)) { renderAll(); toast('Pengajuan dibatalkan.'); } }
         break;
       case 'correspondence-issue-number':
         openLetterNumberModal(id);
@@ -3835,7 +3912,7 @@
           toast('Nomor surat dari Persuratan belum tersedia.');
           break;
         }
-        if (update(id, 'pending_admin_issue', function (r) {
+        if (await update(id, 'pending_admin_issue', function (r) {
           r.status = 'issued';
           r.issuedAt = Date.now();
           r.issuedBy = issuingAdmin && issuingAdmin.role === 'admin' ? issuingAdmin.name : 'Admin';
@@ -3852,9 +3929,9 @@
   });
 
   /* ---------- Reset ---------- */
-  document.getElementById('btn-reset').addEventListener('click', function () {
+  document.getElementById('btn-reset').addEventListener('click', async function () {
     if (!isAdmin1Or2()) { toast('Hanya Admin 1 dan Admin 2 yang dapat menghapus data.'); return; }
-    if (confirm('Hapus semua data pengajuan cuti?') && save([])) { renderAll(); toast('Semua data dihapus.'); }
+    if (confirm('Hapus semua data pengajuan cuti?') && await save([])) { renderAll(); toast('Semua data dihapus.'); }
   });
 
 
