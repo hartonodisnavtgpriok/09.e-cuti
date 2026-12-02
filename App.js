@@ -387,10 +387,25 @@
     return '<button data-action="' + action + '" data-id="' + id + '" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition ' + c + '">' + text + '</button>';
   }
 
+  /* Penolakan dianggap selesai jika pengajuan ulang (pegawai, jenis, dan periode sama) sudah disetujui pada tahap yang menolak. */
+  function isResolvedRejection(r, all) {
+    if (r.status !== 'rejected') return false;
+    var owner = r.requestedBy || r.nip;
+    var stageKey = r.rejectedStage === 'second' ? 'secondApprovedAt' : 'firstApprovedAt';
+    return all.some(function (o) {
+      return o.id !== r.id && (o.requestedBy || o.nip) === owner && o.type === r.type &&
+        o.createdAt > (r.rejectedAt || r.createdAt) && !!o[stageKey] &&
+        o.start <= r.end && o.end >= r.start;
+    });
+  }
+  function withoutResolvedRejections(list) {
+    return list.filter(function (r) { return !isResolvedRejection(r, list); });
+  }
+
   /* ---------- Renderers ---------- */
   var adminTab = 'pending';
   function renderAdmin() {
-    var all = load().sort(function (a, b) { return b.createdAt - a.createdAt; });
+    var all = withoutResolvedRejections(load()).sort(function (a, b) { return b.createdAt - a.createdAt; });
     var user = activeUser();
     document.getElementById('admin-person-name').textContent = user && user.role === 'admin' ? '— ' + user.name : '';
     renderStaffManagement();
@@ -442,7 +457,7 @@
     var user = activeUser();
     var profile = user && user.role === 'approver' ? approverByNip(user.nip) : null;
     var name = profile ? profile.name : '';
-    var all = load().sort(function (a, b) { return b.createdAt - a.createdAt; });
+    var all = withoutResolvedRejections(load()).sort(function (a, b) { return b.createdAt - a.createdAt; });
     var pending = all.filter(function (r) {
       return name && ((r.status === 'pending_direct' && r.firstApprover === name) ||
         (r.status === 'pending_next' && r.secondApprover === name));
@@ -2949,7 +2964,7 @@
       return;
     }
     var hn = user.nip;
-    var own = load().filter(function (r) {
+    var own = withoutResolvedRejections(load()).filter(function (r) {
       return r.requestedBy ? r.requestedBy === hn : r.nip === hn;
     }).sort(function (a, b) { return b.createdAt - a.createdAt; });
     if (!own.length) {

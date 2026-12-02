@@ -7,7 +7,9 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '..', 'App.js'), 'utf8');
 const start = source.indexOf('  function renderApprover() {');
 const end = source.indexOf('  function fullLetterNumber', start);
-assert.ok(start !== -1 && end !== -1, 'renderApprover function not found');
+const helperStart = source.indexOf('  function isResolvedRejection');
+const helperEnd = source.indexOf('  /* ---------- Renderers ---------- */', helperStart);
+assert.ok(start !== -1 && end !== -1 && helperStart !== -1, 'renderApprover function not found');
 
 function render(requests, profile) {
   const elements = {};
@@ -28,7 +30,7 @@ function render(requests, profile) {
     TYPE_LABEL: {},
   };
   vm.createContext(context);
-  vm.runInContext(source.slice(start, end), context);
+  vm.runInContext(source.slice(helperStart, helperEnd) + source.slice(start, end), context);
   context.renderApprover();
   return elements;
 }
@@ -56,6 +58,17 @@ test('missing approver identity does not show requests with empty approver names
   ], null);
   assert.equal(elements['approver-pending'].innerHTML, 'empty');
   assert.match(elements['approver-stats'].innerHTML, /Menunggu Persetujuan:0;/);
+});
+
+test('a rejection disappears once the resubmitted request is approved at that stage', () => {
+  const profile = { name: 'Approver', nip: '123', title: 'Title' };
+  const rejected = { id: 'old', nip: '1', type: 'Annual', start: '2026-01-10', end: '2026-01-12', status: 'rejected',
+    rejectedBy: 'Approver', rejectedStage: 'first', rejectedAt: 10, firstApprover: 'Approver', createdAt: 1 };
+  const waiting = { id: 'new', nip: '1', type: 'Annual', start: '2026-01-11', end: '2026-01-13', status: 'pending_direct',
+    firstApprover: 'Approver', createdAt: 20 };
+  assert.match(render([rejected, waiting], profile)['approver-stats'].innerHTML, /Ditolak:1;/);
+  const approved = Object.assign({}, waiting, { status: 'pending_next', firstApprovedAt: 30, firstApprovedBy: 'Approver' });
+  assert.match(render([rejected, approved], profile)['approver-stats'].innerHTML, /Ditolak:0;/);
 });
 
 test('approver page has one expandable pending panel', () => {
