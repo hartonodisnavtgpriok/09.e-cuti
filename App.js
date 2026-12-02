@@ -845,6 +845,8 @@
 
   function renderAll() {
     updateNotifBell();
+    var resetBtn = document.getElementById('btn-reset');
+    if (resetBtn) resetBtn.classList.toggle('hidden', !isAdmin2());
     renderAdmin();
     renderApprover();
     renderCorrespondence();
@@ -3927,8 +3929,14 @@
 
   /* ---------- Reset ---------- */
   document.getElementById('btn-reset').addEventListener('click', async function () {
-    if (!isAdmin1Or2()) { toast('Hanya Admin 1 dan Admin 2 yang dapat menghapus data.'); return; }
-    if (confirm('Hapus semua data pengajuan cuti?') && await save([])) { renderAll(); toast('Semua data dihapus.'); }
+    if (!isAdmin2()) { toast('Hanya Admin 2 yang dapat menghapus data.'); return; }
+    if (!confirm('Hapus semua data pengajuan cuti?')) return;
+    var password = window.prompt('Masukkan kata sandi login Anda untuk menghapus semua data:');
+    if (!password) { toast('Penghapusan dibatalkan.'); return; }
+    if (!supabaseClient || !currentUser.email) { toast('Verifikasi kata sandi tidak tersedia.'); return; }
+    var check = await supabaseClient.auth.signInWithPassword({ email: currentUser.email, password: password });
+    if (check.error) { toast('Kata sandi salah. Data tidak dihapus.'); return; }
+    if (await save([])) { renderAll(); toast('Semua data dihapus.'); }
   });
 
 
