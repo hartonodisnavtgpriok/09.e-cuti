@@ -16,6 +16,7 @@
 
 const ONESIGNAL_APP_ID = Deno.env.get('ONESIGNAL_APP_ID');
 const ONESIGNAL_REST_API_KEY = Deno.env.get('ONESIGNAL_REST_API_KEY');
+const APP_URL = 'https://09e-cuti-disnav.vercel.app/';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -54,10 +55,28 @@ Deno.serve(async (req) => {
     });
   }
 
-  const { external_id, title, body, url } = payload;
-  if (!external_id || !body) {
+  const { external_id, title, body } = payload;
+  if (!external_id || !body || typeof body !== 'string' || body.length > 300 ||
+      (title !== undefined && (typeof title !== 'string' || title.length > 100))) {
     return new Response(JSON.stringify({ error: 'external_id dan body wajib diisi.' }), {
       status: 400,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+
+  // Penerima harus terkait dengan pengajuan yang dapat dilihat pengirim (dicek lewat RLS pengirim).
+  const authz = await fetch(`${Deno.env.get('SUPABASE_URL')}/rest/v1/rpc/can_notify_user`, {
+    method: 'POST',
+    headers: {
+      apikey: Deno.env.get('SUPABASE_ANON_KEY') ?? '',
+      Authorization: req.headers.get('Authorization') ?? '',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ p_target: external_id }),
+  });
+  if (!authz.ok || (await authz.json()) !== true) {
+    return new Response(JSON.stringify({ error: 'Tidak diizinkan mengirim notifikasi ke penerima ini.' }), {
+      status: 403,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
@@ -67,10 +86,10 @@ Deno.serve(async (req) => {
     include_aliases: { external_id: [external_id] },
     target_channel: 'push',
     contents: { en: body },
+    url: APP_URL,
   };
 
   if (title) oneSignalPayload.headings = { en: title };
-  if (url) oneSignalPayload.url = url;
 
   try {
     const res = await fetch('https://api.onesignal.com/notifications', {

@@ -1008,6 +1008,7 @@
         if (isPdf && file.size > ATTACH_MAX_PDF) { toast('PDF ' + file.name + ' lebih dari 500 KB. Kecilkan ukuran PDF atau gunakan foto.'); return; }
         var job = isImg ? compressImage(file) : readAsDataUrl(file);
         return job.then(function (data) {
+          if (!isImg) data = data.replace(/^data:[^,]*;base64,/, 'data:application/pdf;base64,');
           var item = { name: isImg ? file.name.replace(/\.[^.]+$/, '') + '.jpg' : file.name, type: isImg ? 'image' : 'pdf', data: data };
           var total = attachState.reduce(function (n, a) { return n + attachBytes(a); }, 0) + attachBytes(item);
           if (total > ATTACH_MAX_TOTAL) { toast('Total ukuran lampiran melebihi 600 KB. Hapus berkas lain atau gunakan foto yang lebih kecil.'); return; }
@@ -1041,15 +1042,24 @@
     document.getElementById('leave-form').addEventListener('reset', function () { attachState = []; setTimeout(renderAttachSection, 0); });
     renderAttachSection();
   })();
+  function safeAttachmentData(a) {
+    var data = a && typeof a.data === 'string' ? a.data : '';
+    var re = a && a.type === 'image'
+      ? /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+\/=]+$/
+      : /^data:application\/pdf;base64,[A-Za-z0-9+\/=]+$/;
+    return re.test(data) ? data : '';
+  }
   function openAttachModal(id) {
     var r = load().filter(function (x) { return x.id === id; })[0];
     var items = (r && r.attachments) || [];
     if (!items.length) { toast('Tidak ada lampiran pada pengajuan ini.'); return; }
     document.getElementById('attach-title').textContent = r.name + ' · ' + (TYPE_LABEL[r.type] || r.type);
     document.getElementById('attach-view').innerHTML = items.map(function (a) {
+      var src = safeAttachmentData(a);
+      if (!src) return '<div><p class="mb-1 text-sm font-medium text-slate-700">' + esc(a && a.name) + '</p><p class="text-sm text-red-700">Lampiran tidak valid dan tidak ditampilkan.</p></div>';
       var body = a.type === 'image'
-        ? '<img src="' + a.data + '" alt="' + esc(a.name) + '" class="max-h-[60vh] w-full rounded-lg border border-slate-200 object-contain bg-slate-50">'
-        : '<a href="' + a.data + '" download="' + esc(a.name) + '" class="inline-block rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-100">📄 Unduh / buka PDF</a>';
+        ? '<img src="' + esc(src) + '" alt="' + esc(a.name) + '" class="max-h-[60vh] w-full rounded-lg border border-slate-200 object-contain bg-slate-50">'
+        : '<a href="' + esc(src) + '" download="' + esc(a.name) + '" class="inline-block rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-100">📄 Unduh / buka PDF</a>';
       return '<div><p class="mb-1 text-sm font-medium text-slate-700">' + esc(a.name) + '</p>' + body + '</div>';
     }).join('');
     var m = document.getElementById('attach-modal');
