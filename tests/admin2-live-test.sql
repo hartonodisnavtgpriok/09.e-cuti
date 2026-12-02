@@ -57,40 +57,13 @@ begin
   if public.is_admin(1) is distinct from false or public.is_admin(2) is distinct from true then
     raise exception 'admin2_base_role_failed';
   end if;
-  v_token := public.start_admin2_test('admin', v_admin1_nip);
-  if public.is_admin(1) is distinct from false then raise exception 'header_required'; end if;
-  perform set_config('request.headers', jsonb_build_object('x-ecuti-test', v_token)::text, true);
-  if public.is_admin(1) is distinct from true then raise exception 'admin1_mode_failed'; end if;
-  perform public.admin_save_roster('[]', array[]::text[]);
   begin
-    perform public.admin_save_roster_and_balances(
-      '[{"orig_nip":"","nip":"live-test-atomic","name":"Synthetic","jabatan":"","unit_code":"S","atasan_code":"S"}]',
-      array[]::text[],
-      '[{"nip":"live-test-atomic","data":{},"updated_at":"2026-01-01T00:00:00Z"},{"nip":"live-test-atomic","data":{},"updated_at":"2026-01-01T00:00:00Z"}]',
-      array[]::text[], true
-    );
-    raise exception 'invalid_batch_was_accepted';
-  exception when cardinality_violation then null;
+    perform public.start_admin2_test('admin', v_admin1_nip);
+    raise exception 'admin_impersonation_allowed';
+  exception when others then
+    if sqlerrm <> 'invalid_role' then raise; end if;
   end;
-  if exists (select 1 from public.employees where nip = 'live-test-atomic') then
-    raise exception 'roster_was_not_rolled_back';
-  end if;
-  insert into public.leave_balances (nip, data) values ('live-test-sql', '{"n":5}');
-  update public.leave_balances set data = '{"n":6}' where nip = 'live-test-sql';
-  delete from public.leave_balances where nip = 'live-test-sql';
-  select count(*) into v_count from public.admin_action_audit
-    where actor_uid = v_admin2 and test_role = 'admin' and test_nip = v_admin1_nip
-      and table_name = 'leave_balances' and record_key ->> 'nip' = 'live-test-sql';
-  if v_count <> 3 then raise exception 'balance_audit_failed'; end if;
-  perform set_config('request.jwt.claims', jsonb_build_object(
-    'sub', v_admin2, 'role', 'authenticated', 'session_id', 'other-admin2-session'
-  )::text, true);
-  if public.is_admin(1) is distinct from false then raise exception 'token_not_bound_to_session'; end if;
-  perform set_config('request.jwt.claims', jsonb_build_object(
-    'sub', v_admin2, 'role', 'authenticated', 'session_id', 'test-admin2-session'
-  )::text, true);
-  perform public.stop_admin2_test(v_token);
-  if public.is_admin(1) is distinct from false then raise exception 'stop_did_not_revoke'; end if;
+  if public.is_admin(1) is distinct from false then raise exception 'admin1_not_granted'; end if;
 
   v_token := public.start_admin2_test('employee', v_employee_nip);
   perform set_config('request.headers', jsonb_build_object('x-ecuti-test', v_token)::text, true);
