@@ -2554,9 +2554,9 @@
     ['login-error', 'login-info'].forEach(function (id) { authMsg(id, ''); });
     safeRender();
     try {
-      history.replaceState({ view: u.role, sub: 'menu' }, '');
+      history.replaceState({ view: !silent && applicantProfile(u) ? 'employee' : u.role, sub: 'menu' }, '');
     } catch (e) {}
-    showView(u.role);
+    showView(!silent && applicantProfile(u) ? 'employee' : u.role);
     return Promise.resolve(true);
   }
 
