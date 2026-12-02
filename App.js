@@ -443,9 +443,11 @@
     var profile = user && user.role === 'approver' ? approverByNip(user.nip) : null;
     var name = profile ? profile.name : '';
     var all = load().sort(function (a, b) { return b.createdAt - a.createdAt; });
-    var firstPending = all.filter(function (r) { return r.status === 'pending_direct' && r.firstApprover === name; });
-    var secondPending = all.filter(function (r) { return r.status === 'pending_next' && r.secondApprover === name; });
-    var pendingDecisions = firstPending.length + secondPending.length;
+    var pending = all.filter(function (r) {
+      return name && ((r.status === 'pending_direct' && r.firstApprover === name) ||
+        (r.status === 'pending_next' && r.secondApprover === name));
+    });
+    var pendingDecisions = pending.length;
     var firstApproved = all.filter(function (r) { return r.firstApprover === name && !!r.firstApprovedAt; }).length;
     var secondApproved = all.filter(function (r) { return r.secondApprover === name && !!r.secondApprovedAt; }).length;
     var rejected = all.filter(function (r) { return r.rejectedBy === name; }).length;
@@ -458,11 +460,11 @@
       statCard('Disetujui Tahap 2', secondApproved, 'border-indigo-500') +
       statCard('Ditolak', rejected, 'border-red-500');
 
-    function renderQueue(targetId, requests, stage) {
-      var stageLabel = stage === 'first' ? 'Tahap 1' : 'Tahap 2';
-      document.getElementById(targetId).innerHTML = requests.length ? table(
+    document.getElementById('approver-pending').innerHTML = pending.length ? table(
         ['Karyawan / Unit', 'Jenis', 'Periode', 'Alasan', 'Status', 'Aksi'],
-        requests.map(function (r) {
+        pending.map(function (r) {
+          var stage = r.status === 'pending_direct' ? 'first' : 'second';
+          var stageLabel = stage === 'first' ? 'Tahap 1' : 'Tahap 2';
           return ['<span class="font-medium">' + esc(r.name) + '</span><div class="text-xs text-slate-500">' + esc(r.unit || '-') + '</div>',
             esc(TYPE_LABEL[r.type] || r.type), periodCell(r), reasonCell(r), badge(r),
             '<div class="flex flex-wrap gap-2">' + btn(stage + '-approve', r.id, 'Setujui ' + stageLabel, 'ok') +
@@ -470,9 +472,6 @@
               (canExportExcel() ? btn('export', r.id, '⬇ Excel', 'ex') : '') + '</div>'];
         })
       ) : empty('✅', 'Tidak ada pengajuan menunggu', 'Pengajuan yang ditujukan kepada ' + esc(name || 'Anda') + ' akan tampil di sini.');
-    }
-    renderQueue('approver-first-pending', firstPending, 'first');
-    renderQueue('approver-second-pending', secondPending, 'second');
 
     var history = all.filter(function (r) {
       return r.firstApprovedBy === name || r.secondApprovedBy === name || r.rejectedBy === name || r.returnedBy === name ||

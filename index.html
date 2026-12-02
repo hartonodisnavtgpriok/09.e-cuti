@@ -468,16 +468,10 @@
     </div>
     <div id="approver-stats" class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5"></div>
     <div class="bg-white rounded-xl shadow p-5 mb-6">
-      <button type="button" class="collapsible-panel-toggle flex w-full items-center justify-between gap-3 text-left font-semibold text-lg text-slate-800" aria-expanded="false" aria-controls="approver-first-pending">
-        <span>Menunggu Persetujuan Tahap 1</span><span data-approver-toggle-icon aria-hidden="true" class="text-xl text-blue-700">+</span>
+      <button type="button" class="collapsible-panel-toggle flex w-full items-center justify-between gap-3 text-left font-semibold text-lg text-slate-800" aria-expanded="false" aria-controls="approver-pending">
+        <span>Menunggu Persetujuan</span><span data-approver-toggle-icon aria-hidden="true" class="text-xl text-blue-700">+</span>
       </button>
-      <div id="approver-first-pending" class="hidden mt-4"></div>
-    </div>
-    <div class="bg-white rounded-xl shadow p-5 mb-6">
-      <button type="button" class="collapsible-panel-toggle flex w-full items-center justify-between gap-3 text-left font-semibold text-lg text-slate-800" aria-expanded="false" aria-controls="approver-second-pending">
-        <span>Menunggu Persetujuan Tahap 2</span><span data-approver-toggle-icon aria-hidden="true" class="text-xl text-blue-700">+</span>
-      </button>
-      <div id="approver-second-pending" class="hidden mt-4"></div>
+      <div id="approver-pending" class="hidden mt-4"></div>
     </div>
     <div class="bg-white rounded-xl shadow p-5">
       <button type="button" class="collapsible-panel-toggle flex w-full items-center justify-between gap-3 text-left font-semibold text-lg text-slate-800" aria-expanded="false" aria-controls="approver-history">
