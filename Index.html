@@ -12,15 +12,16 @@
 <link rel="stylesheet" href="Style.css">
 <style>
   #home-social-links { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem; perspective: 700px; }
-  .social-link-icon { transform-style: preserve-3d; animation: social-icon-float 3.6s ease-in-out infinite; transition: transform .25s ease, box-shadow .25s ease; }
+  .social-link-icon { transform-style: preserve-3d; animation: social-icon-float 2.4s ease-in-out infinite; transition: transform .25s ease, box-shadow .25s ease; }
   .social-link-icon:nth-child(2) { animation-delay: .25s; }
   .social-link-icon:nth-child(3) { animation-delay: .5s; }
   .social-link-icon:nth-child(4) { animation-delay: .75s; }
   .social-link-icon:nth-child(5) { animation-delay: 1s; }
   .social-link-icon:nth-child(6) { animation-delay: 1.25s; }
   .social-link-icon:nth-child(7) { animation-delay: 1.5s; }
+  .social-link-icon:nth-child(8) { animation-delay: 1.75s; }
   a.social-link-icon:hover { transform: translateY(-5px) rotateX(12deg) rotateY(-10deg) scale(1.08); box-shadow: 0 12px 18px -8px rgb(15 23 42 / .35); }
-  @keyframes social-icon-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
+  @keyframes social-icon-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -9px; } }
   @media (prefers-reduced-motion: reduce) { .social-link-icon { animation: none; transition: none; } }
 </style>
 </head>

@@ -1418,7 +1418,7 @@
       var iconClass = 'social-link-icon inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/80 bg-white shadow-md ' + site.color;
       if (url) return '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" class="' + iconClass + '" aria-label="' + site.label + '" title="' + site.label + '">' + site.icon + '</a>';
       return '<span class="' + iconClass + '" aria-disabled="true" aria-label="' + site.label + ', tautan belum diatur" title="' + site.label + ': tautan belum diatur">' + site.icon + '</span>';
-    }).join('') + '<span class="inline-flex h-11 w-11 rounded-xl border border-white/80 bg-white shadow-md" aria-hidden="true"></span>';
+    }).join('') + '<span class="social-link-icon inline-flex h-11 w-11 rounded-xl border border-white/80 bg-white shadow-md" aria-hidden="true"></span>';
     if (logo && !logo.dataset.socialResizeBound) {
       logo.dataset.socialResizeBound = '1';
       logo.addEventListener('load', alignWithLogo);
