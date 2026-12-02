@@ -47,7 +47,7 @@ test('one pending panel contains only requests assigned to the approver with the
   assert.match(rows[0][5], /second-approve:second;second-reject:second;/);
   assert.match(rows[1][0], /First employee/);
   assert.match(rows[1][5], /first-approve:first;first-reject:first;/);
-  assert.match(elements['approver-stats'].innerHTML, /Menunggu Keputusan:2;/);
+  assert.match(elements['approver-stats'].innerHTML, /Menunggu Persetujuan:2;/);
 });
 
 test('missing approver identity does not show requests with empty approver names', () => {
@@ -55,7 +55,7 @@ test('missing approver identity does not show requests with empty approver names
     { id: 'unassigned', status: 'pending_direct', firstApprover: '', createdAt: 1 },
   ], null);
   assert.equal(elements['approver-pending'].innerHTML, 'empty');
-  assert.match(elements['approver-stats'].innerHTML, /Menunggu Keputusan:0;/);
+  assert.match(elements['approver-stats'].innerHTML, /Menunggu Persetujuan:0;/);
 });
 
 test('approver page has one expandable pending panel', () => {

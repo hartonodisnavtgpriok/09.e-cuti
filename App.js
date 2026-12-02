@@ -448,16 +448,16 @@
         (r.status === 'pending_next' && r.secondApprover === name));
     });
     var pendingDecisions = pending.length;
-    var firstApproved = all.filter(function (r) { return r.firstApprover === name && !!r.firstApprovedAt; }).length;
-    var secondApproved = all.filter(function (r) { return r.secondApprover === name && !!r.secondApprovedAt; }).length;
+    var approved = all.filter(function (r) {
+      return (r.firstApprover === name && !!r.firstApprovedAt) || (r.secondApprover === name && !!r.secondApprovedAt);
+    }).length;
     var rejected = all.filter(function (r) { return r.rejectedBy === name; }).length;
     document.getElementById('approver-profile').innerHTML = profile
       ? '<p class="font-semibold text-blue-900">' + esc(profile.name) + '</p><p class="text-sm text-slate-600">' + esc(profile.title) + '</p><p class="text-sm text-slate-500">NIP ' + esc(profile.nip) + '</p>'
       : '<p class="text-sm text-slate-500">Identitas penyetuju tidak ditemukan.</p>';
     document.getElementById('approver-stats').innerHTML =
-      statCard('Menunggu Keputusan', pendingDecisions, 'border-blue-500', pendingDecisions > 0) +
-      statCard('Disetujui Tahap 1', firstApproved, 'border-green-500') +
-      statCard('Disetujui Tahap 2', secondApproved, 'border-indigo-500') +
+      statCard('Menunggu Persetujuan', pendingDecisions, 'border-blue-500', pendingDecisions > 0) +
+      statCard('Disetujui', approved, 'border-green-500') +
       statCard('Ditolak', rejected, 'border-red-500');
 
     document.getElementById('approver-pending').innerHTML = pending.length ? table(
