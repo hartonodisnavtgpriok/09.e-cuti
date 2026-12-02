@@ -6,9 +6,10 @@ declare
   v_employee uuid;
   v_admin1_nip text;
   v_employee_nip text;
+  v_employee_name text;
   v_token uuid;
-  v_first jsonb := '{"id":"live-test-sql","status":"draft"}'::jsonb;
-  v_second jsonb := '{"id":"live-test-sql","status":"pending_direct"}'::jsonb;
+  v_first jsonb;
+  v_second jsonb;
   v_count integer;
 begin
   select l.user_id into strict v_admin2 from public.employee_links l
@@ -21,6 +22,11 @@ begin
     where not exists (select 1 from public.staff_members s where public.nip_key(s.nip) = public.nip_key(l.nip))
     limit 1;
   if v_employee is null then raise exception 'test_employee_missing'; end if;
+  select name into strict v_employee_name from public.employees
+    where public.nip_key(nip) = public.nip_key(v_employee_nip);
+  v_first := jsonb_build_object('id', 'live-test-sql', 'status', 'draft', 'name', v_employee_name,
+    'nip', v_employee_nip, 'requestedBy', v_employee_nip);
+  v_second := jsonb_set(v_first, '{status}', '"pending_direct"');
 
   perform set_config('role', 'authenticated', true);
   perform set_config('request.jwt.claims', jsonb_build_object(
@@ -88,9 +94,36 @@ begin
 
   v_token := public.start_admin2_test('employee', v_employee_nip);
   perform set_config('request.headers', jsonb_build_object('x-ecuti-test', v_token)::text, true);
+  begin
+    perform public.save_leave_request_changes(
+      jsonb_build_array(jsonb_build_object('id', 'live-test-sql',
+        'data', v_first || jsonb_build_object('nip', v_admin1_nip, 'requestedBy', v_admin1_nip), 'expected', null)), '[]'
+    );
+    raise exception 'test_identity_can_create_foreign_request';
+  exception when raise_exception then
+    if sqlerrm <> 'forbidden_request_insert' then raise; end if;
+  end;
+  begin
+    perform public.save_leave_request_changes(
+      jsonb_build_array(jsonb_build_object('id', 'live-test-sql',
+        'data', v_first || '{"name":"Nama orang lain"}'::jsonb, 'expected', null)), '[]'
+    );
+    raise exception 'test_identity_can_forge_name';
+  exception when raise_exception then
+    if sqlerrm <> 'forbidden_request_insert' then raise; end if;
+  end;
   perform public.save_leave_request_changes(
     jsonb_build_array(jsonb_build_object('id', 'live-test-sql', 'data', v_first, 'expected', null)), '[]'
   );
+  begin
+    perform public.save_leave_request_changes(
+      jsonb_build_array(jsonb_build_object('id', 'live-test-sql',
+        'data', v_second || jsonb_build_object('nip', v_admin1_nip, 'requestedBy', v_admin1_nip), 'expected', v_first)), '[]'
+    );
+    raise exception 'test_identity_can_change_draft_owner';
+  exception when raise_exception then
+    if sqlerrm <> 'forbidden_request_update' then raise; end if;
+  end;
   perform public.save_leave_request_changes(
     jsonb_build_array(jsonb_build_object('id', 'live-test-sql', 'data', v_second, 'expected', v_first)), '[]'
   );

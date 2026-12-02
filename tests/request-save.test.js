@@ -77,7 +77,7 @@ test('sending a draft refreshes the supervisor NIP along with its route', async 
   const profile = { nip: 'employee', n: 'Employee', j: '', unit: '', unitCode: 'S' };
   const context = {
     window: {}, load: () => [draft], activeUser: () => ({ nip: 'employee' }),
-    applicantProfile: () => profile, testUser: null, testApplicant: null,
+    applicantProfile: () => profile,
     nipKey: value => value, validateSubmission: () => ({
       ok: true, route: { first: 'New supervisor', firstPosition: '', second: '', secondPosition: '' }
     }),

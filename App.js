@@ -16,7 +16,7 @@
     return null;
   }
 
-  var testUser = null, testApplicant = null, testModeToken = '', testModeTimer = null;
+  var testUser = null, testModeToken = '', testModeTimer = null;
   function activeUser() { return (testUser && isAdmin2()) ? testUser : currentUser; }
   var appConfig = window.ECUTI_CONFIG || {};
   var supabaseUrl = appConfig.supabaseUrl || '';
@@ -1104,10 +1104,9 @@
   }
   function validateForm(requireSig) {
     var user = activeUser();
-    var prof = testUser ? (document.getElementById('f-nip').value ? testApplicant : null) : applicantProfile(user);
-    if (testUser && !prof) return { ok: false, msg: 'Mode uji: ketik 3 huruf nama atau NIP pegawai, lalu pilih dari saran.', prof: null };
+    var prof = applicantProfile(user);
     if (!user || !prof) return { ok: false, msg: 'Silakan masuk dengan akun yang terdaftar.', prof: null, needLogin: true };
-    if (!document.getElementById('f-nip').value) return { ok: false, msg: 'Ketik minimal 3 huruf nama atau NIP Anda.', prof: prof };
+    if (!isSelectedApplicant(prof)) return { ok: false, msg: 'Ketik nama atau NIP Anda, lalu pilih identitas Anda dari saran.', prof: prof };
     var result = validateSubmission(prof, collectFormData(), requireSig, inked, attachState);
     result.needLogin = false;
     return result;
@@ -1116,8 +1115,9 @@
   async function saveAsDraft() {
     var errEl = document.getElementById('form-error'); errEl.classList.add('hidden');
     var user = activeUser();
-    var prof = testUser ? (document.getElementById('f-nip').value ? testApplicant : null) : applicantProfile(user);
+    var prof = applicantProfile(user);
     if (!user || !prof) { errEl.textContent = 'Silakan masuk terlebih dahulu.'; errEl.classList.remove('hidden'); return; }
+    if (!isSelectedApplicant(prof)) { errEl.textContent = 'Ketik nama atau NIP Anda, lalu pilih identitas Anda dari saran.'; errEl.classList.remove('hidden'); return; }
     var data = collectFormData();
     if (!data.start || !data.end) { errEl.textContent = 'Tanggal mulai dan selesai wajib diisi untuk draft.'; errEl.classList.remove('hidden'); return; }
     var route = resolveRoute(prof), list = load(), draftIdEl = document.getElementById('f-draft-id');
@@ -1157,7 +1157,7 @@
     var request = list.filter(function (item) { return item.id === id && item.status === 'draft'; })[0];
     if (!request) { toast('Draft tidak ditemukan.'); return; }
     var user = activeUser();
-    var prof = testUser && testApplicant ? testApplicant : applicantProfile(user);
+    var prof = applicantProfile(user);
     if (!user || !prof || nipKey(request.requestedBy || request.nip) !== nipKey(prof.nip)) {
       toast('Draft ini bukan milik akun yang sedang masuk.');
       return;
@@ -2256,6 +2256,10 @@
     if (user.profile) return user.profile;
     return EMP.filter(function (e) { return e.nip === user.nip; })[0] || null;
   }
+  function isSelectedApplicant(profile) {
+    return !!profile && document.getElementById('f-name').value.trim() === profile.n &&
+      nipKey(document.getElementById('f-nip').value) === nipKey(profile.nip) && !!nipKey(profile.nip);
+  }
   /* Form dikosongkan; data pemohon baru terisi setelah mengetik 3 huruf nama/NIP dan memilih saran. */
   function fillApplicant() {
     ['f-name', 'f-nip', 'f-jab', 'f-masa', 'f-atasan', 'f-atasan-nip'].forEach(function (id) {
@@ -2264,6 +2268,7 @@
       el.readOnly = id !== 'f-name';
     });
     pickedName = '';
+    if (sugg) sugg.classList.add('hidden');
   }
   function isAdmin1() {
     var user = activeUser();
@@ -2287,7 +2292,7 @@
     if (!u || !r || r.status !== 'issued') return false;
     if (canExportExcel()) return true;
     if (u.role === 'correspondence') return true;
-    var pn = (testUser && testApplicant) ? testApplicant.nip : u.nip;
+    var pn = u.nip;
     return !!pn && (r.requestedBy === pn || (!r.requestedBy && r.nip === pn));
   }
   function canManageAdmin2Settings() {
@@ -2364,7 +2369,6 @@
         toast('Mode uji berakhir. Mulai kembali untuk melanjutkan.');
       }
       testModeTimer = setTimeout(expireTestMode, 8 * 60 * 60 * 1000 - 30000);
-      testApplicant = null;
       person.uid = currentUser.uid;
       person.roleLabel = { employee: 'Pegawai', approver: 'Penyetuju', correspondence: 'Persuratan', admin: 'Admin' }[role];
       testUser = person;
@@ -2385,7 +2389,7 @@
     var token = testModeToken;
     clearTimeout(testModeTimer); testModeTimer = null;
     testModeToken = '';
-    testUser = null; testApplicant = null;
+    testUser = null;
     document.getElementById('admin2-test-status').textContent = '';
     document.getElementById('leave-form').reset();
     clearSig();
@@ -2725,7 +2729,7 @@
     var client = supabaseClient;
     try { stopRequestsSync(); } catch (e) { console.error('Hentikan sinkronisasi gagal:', e); }
     clearTimeout(testModeTimer); testModeTimer = null;
-    currentUser = null; currentLinkedNip = ''; testUser = null; testApplicant = null; testModeToken = '';
+    currentUser = null; currentLinkedNip = ''; testUser = null; testModeToken = '';
     pendingUser = null; pendingProfileUser = null; pendingPasswordUser = null;
     clearSessionUser();
     try {
@@ -2782,8 +2786,7 @@
     var el = document.getElementById('last-request-timeline');
     if (!el) return;
     var user = activeUser();
-    var hn = null;
-    try { hn = user ? ((typeof testUser !== 'undefined' && testUser && typeof testApplicant !== 'undefined' && testApplicant) ? testApplicant.nip : user.nip) : null; } catch(e) { hn = user ? user.nip : null; }
+    var hn = user ? user.nip : null;
     var mine = hn ? load().filter(function (r) { return (r.requestedBy || r.nip) === hn; }).sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); }) : [];
     var r = mine[0];
     if (!r) { el.innerHTML = '<p class="text-sm text-slate-500">Belum ada pengajuan cuti.</p>'; return; }
@@ -2885,7 +2888,7 @@
     var elRemain = document.getElementById('leave-balance-remaining');
     if (!elRemain) return null;
     var year = new Date().getFullYear();
-    var hn = user ? ((testUser && typeof testApplicant !== 'undefined' && testApplicant) ? testApplicant.nip : user.nip) : null;
+    var hn = user ? user.nip : null;
     var used = 0;
     if (hn) {
       load().forEach(function (r) {
@@ -2938,7 +2941,7 @@
       el.innerHTML = empty('🔒', 'Silakan masuk terlebih dahulu', 'Riwayat cuti hanya tersedia untuk akun pemohon.');
       return;
     }
-    var hn = testUser && testApplicant ? testApplicant.nip : user.nip;
+    var hn = user.nip;
     var own = load().filter(function (r) {
       return r.requestedBy ? r.requestedBy === hn : r.nip === hn;
     }).sort(function (a, b) { return b.createdAt - a.createdAt; });
@@ -2987,7 +2990,6 @@
       .filter(function (person) { return person[0] === route.first; })[0];
     document.getElementById('f-atasan-nip').value = approver ? approver[1] : e.anip;
     pickedName = e.n;
-    if (testUser) testApplicant = e;
     sugg.classList.add('hidden');
   }
   function showSugg() {
@@ -2998,7 +3000,7 @@
     }
     if (q.length < 3) { sugg.classList.add('hidden'); return; }
     var own = applicantProfile(activeUser());
-    var pool = testUser ? EMP : (own ? [own] : []);
+    var pool = own ? [own] : [];
     sList = pool.filter(function (e) { return e.n.toLowerCase().indexOf(q) !== -1 || e.nip.replace(/\s+/g, '').indexOf(qn) === 0; }).slice(0, 8);
     sIdx = -1;
     if (!sList.length) { sugg.classList.add('hidden'); return; }
