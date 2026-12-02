@@ -387,15 +387,14 @@
     return '<button data-action="' + action + '" data-id="' + id + '" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition ' + c + '">' + text + '</button>';
   }
 
-  /* Penolakan dianggap selesai jika pengajuan ulang (pegawai, jenis, dan periode sama) sudah disetujui pada tahap yang menolak. */
+  /* Penolakan dianggap selesai jika pengajuan ulang (pegawai dan jenis sama, tanggal boleh berbeda) sudah disetujui pada tahap yang menolak. */
   function isResolvedRejection(r, all) {
     if (r.status !== 'rejected') return false;
     var owner = r.requestedBy || r.nip;
     var stageKey = r.rejectedStage === 'second' ? 'secondApprovedAt' : 'firstApprovedAt';
     return all.some(function (o) {
       return o.id !== r.id && (o.requestedBy || o.nip) === owner && o.type === r.type &&
-        o.createdAt > (r.rejectedAt || r.createdAt) && !!o[stageKey] &&
-        o.start <= r.end && o.end >= r.start;
+        o.createdAt > (r.rejectedAt || r.createdAt) && !!o[stageKey];
     });
   }
   function withoutResolvedRejections(list) {
