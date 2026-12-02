@@ -691,12 +691,7 @@
     var numberPart = letterNumberValue.value.trim();
     var error = document.getElementById('letter-number-error');
     if (!id || !numberPart) {
-      error.textContent = 'Nomor bagian wajib diisi (contoh: 011/23/9).';
-      error.classList.remove('hidden');
-      return;
-    }
-    if (!/^\d{3}\/\d+\/\d+$/.test(numberPart)) {
-      error.textContent = 'Format nomor bagian harus seperti 011/23/9.';
+      error.textContent = 'Nomor bagian wajib diisi.';
       error.classList.remove('hidden');
       return;
     }
