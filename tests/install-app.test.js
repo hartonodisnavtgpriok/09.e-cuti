@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const zlib = require('node:zlib');
 
 const root = path.join(__dirname, '..');
 
@@ -24,5 +25,17 @@ test('Chrome installation uses the e-Cuti name and valid square icons', () => {
     assert.equal(image.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
     assert.equal(image.readUInt32BE(16), size);
     assert.equal(image.readUInt32BE(20), size);
+    assert.equal(image[24], 8);
+    assert.equal(image[25], 6);
+    const data = [];
+    for (let offset = 8; offset < image.length;) {
+      const length = image.readUInt32BE(offset);
+      if (image.toString('ascii', offset + 4, offset + 8) === 'IDAT') {
+        data.push(image.subarray(offset + 8, offset + 8 + length));
+      }
+      offset += 12 + length;
+    }
+    const pixels = zlib.inflateSync(Buffer.concat(data));
+    assert.equal(pixels[4], 0, 'top-left corner must be transparent');
   }
 });
