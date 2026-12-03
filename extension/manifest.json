@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "e-Cuti",
+  "version": "1.0.0",
+  "description": "Buka aplikasi e-Cuti di tab baru.",
+  "icons": {
+    "16": "icon-16.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "action": {
+    "default_title": "Buka e-Cuti",
+    "default_icon": {
+      "16": "icon-16.png",
+      "48": "icon-48.png",
+      "128": "icon-128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}
