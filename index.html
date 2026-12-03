@@ -69,11 +69,13 @@
         <div class="w-16 h-1 bg-blue-700 rounded-full my-5"></div>
         <p class="text-sm text-slate-500 mt-2 max-w-md">Ajukan cuti dan pantau proses persetujuan berjenjang hingga surat diterbitkan.</p>
         <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
-          <button type="button" id="home-btn-login" data-view="login" class="go-btn inline-flex items-center gap-2 bg-blue-700 hover:bg-blue-800 text-white font-semibold rounded-xl px-7 py-3 shadow transition">
+          <span id="home-auth-loading" class="hidden text-sm text-slate-500" role="status">Memeriksa sesi...</span>
+          <button type="button" id="home-btn-login" data-view="login" data-auth-tab="login" class="go-btn hidden inline-flex items-center gap-2 bg-blue-700 hover:bg-blue-800 text-white font-semibold rounded-xl px-7 py-3 shadow transition">
             <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"/></svg>
             Login
           </button>
-          <button type="button" id="home-btn-logout" class="inline-flex items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl px-7 py-3 shadow transition">
+          <button type="button" id="home-btn-signup" data-view="login" data-auth-tab="signup" class="go-btn hidden inline-flex items-center gap-2 bg-white hover:bg-blue-50 text-blue-700 border border-blue-700 font-semibold rounded-xl px-7 py-3 shadow transition">Sign Up</button>
+          <button type="button" id="home-btn-logout" class="hidden inline-flex items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl px-7 py-3 shadow transition">
             <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
             Logout
           </button>

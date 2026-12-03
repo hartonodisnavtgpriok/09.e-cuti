@@ -876,6 +876,13 @@
 
   /* ---------- Navigation ---------- */
   var navFromPop = false;
+  function updateHomeAuthControls() {
+    var signedIn = !!(currentUser || pendingProfileUser || pendingPasswordUser);
+    document.getElementById('home-auth-loading').classList.toggle('hidden', !authRestoring);
+    document.getElementById('home-btn-login').classList.toggle('hidden', authRestoring || signedIn);
+    document.getElementById('home-btn-signup').classList.toggle('hidden', authRestoring || signedIn);
+    document.getElementById('home-btn-logout').classList.toggle('hidden', authRestoring || !signedIn);
+  }
   function showView(v) {
     var user = activeUser();
     if (v !== 'home' && v !== 'login' && !user && !(v === 'profile-setup' && pendingProfileUser) && !(v === 'change-password' && pendingPasswordUser)) v = 'login';
@@ -904,6 +911,7 @@
       if (b.dataset.view === 'admin') b.textContent = user && user.role === 'admin' ? user.name : 'Admin';
     });
     document.getElementById('main-nav').classList.toggle('hidden', !currentUser);
+    updateHomeAuthControls();
     updateNotifBell();
     document.getElementById('btn-stop-test').classList.toggle('hidden', !testUser);
     var testBanner = document.getElementById('test-mode-banner');
@@ -928,6 +936,7 @@
     } else if (b.classList.contains('go-btn') && user) {
       showView(user.role || 'employee');
     } else {
+      if (target === 'login' && b.dataset.authTab) setAuthTab(b.dataset.authTab);
       showView(target);
     }
   });
@@ -2429,7 +2438,7 @@
   document.getElementById('btn-stop-test').addEventListener('click', stopTestMode);
   populateTestActors();
   /* ---------- Login & pendaftaran mandiri (Supabase Auth) ---------- */
-  var pendingUser = null, pendingProfileUser = null, pendingPasswordUser = null, authRestored = false;
+  var pendingUser = null, pendingProfileUser = null, pendingPasswordUser = null, authRestored = false, authRestoring = !!supabaseClient;
   function normId(v) { return String(v || '').toLowerCase().replace(/\s+/g, ''); }
   function findEmployee(q) {
     var n = normId(q);
@@ -2752,6 +2761,7 @@
     clearTimeout(testModeTimer); testModeTimer = null;
     currentUser = null; currentLinkedNip = ''; testUser = null; testModeToken = '';
     pendingUser = null; pendingProfileUser = null; pendingPasswordUser = null;
+    authRestoring = false;
     clearSessionUser();
     try {
       document.getElementById('login-form').reset();
@@ -2782,7 +2792,7 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest('#home-btn-logout');
     if (!b) return;
-    if (activeUser()) {
+    if (currentUser || pendingProfileUser || pendingPasswordUser) {
       doLogout();
       toast('Berhasil keluar dari akun, BOS!');
     } else {
@@ -2798,8 +2808,16 @@
         finishLogin(session.user, true).catch(function (error) {
           console.error('Pemulihan sesi gagal:', error);
           authMsg('login-error', authErrorMessage(error));
+          toast('Pemulihan sesi gagal. Silakan masuk kembali.');
+        }).finally(function () {
+          authRestoring = false;
+          updateHomeAuthControls();
         });
       }, 0);
+      else {
+        authRestoring = false;
+        updateHomeAuthControls();
+      }
     });
   }
   /* ---------- Timeline pengajuan terakhir ---------- */
