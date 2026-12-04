@@ -906,7 +906,7 @@
       b.classList.toggle('hidden', !currentUser || (!isAdmin2() && b.dataset.view !== roleView && !(b.dataset.view === 'employee' && applicantProfile(user))));
     });
     document.querySelectorAll('.nav-btn').forEach(function (b) {
-      if (b.dataset.view === 'approver') b.textContent = approverNameForUser(user) || 'Halaman Penyetuju';
+      if (b.dataset.view === 'approver') b.textContent = approverNameForUser(user) || 'Persetujuan';
       if (b.dataset.view === 'employee') b.textContent = (user && user.role !== 'employee' && !isAdmin2()) ? 'Pengajuan Cuti Saya' : 'Profil & Pengajuan';
       if (b.dataset.view === 'admin') b.textContent = user && user.role === 'admin' ? user.name : 'Admin';
     });
