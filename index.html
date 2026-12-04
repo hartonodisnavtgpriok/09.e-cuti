@@ -204,6 +204,53 @@
         <div class="text-xl font-bold text-blue-900">Riwayat Permohonan Cuti</div>
         <p class="text-sm text-slate-500 mt-1">Lihat status dan unduh PDF surat cuti yang sudah diterbitkan.</p>
       </button>
+      <button data-emp="calendar" class="text-left bg-white hover:bg-blue-50 border-2 border-transparent hover:border-blue-300 rounded-2xl shadow p-6 transition">
+        <div class="text-4xl mb-3">📅</div>
+        <div class="text-xl font-bold text-blue-900">Kalender Cuti</div>
+        <p class="text-sm text-slate-500 mt-1">Lihat jadwal cuti dan hari libur.</p>
+      </button>
+    </div>
+
+    <div id="emp-calendar" class="hidden max-w-5xl mx-auto">
+      <div class="bg-white rounded-xl shadow p-4 sm:p-5">
+        <button type="button" data-emp="menu" class="mb-5 rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800">Kembali ke Profil</button>
+        <h3 class="font-bold text-lg text-blue-900">Kalender Cuti</h3>
+        <p class="mt-1 text-sm text-slate-500">Menampilkan cuti yang suratnya telah diterbitkan dan data lama yang disetujui.</p>
+        <label for="calendar-filter" class="lb mt-4">Filter cuti</label>
+        <select id="calendar-filter" class="inp">
+          <option value="all">Semua</option>
+          <option value="unit">Subbagian Saya Saja</option>
+          <option value="mine">Cuti Saya Saja</option>
+        </select>
+        <div class="flex items-center justify-between gap-2 my-4">
+          <button type="button" id="calendar-prev" class="rounded-lg border border-slate-300 px-3 py-2 hover:bg-slate-50" aria-label="Bulan sebelumnya">‹</button>
+          <h4 id="calendar-month" class="font-semibold text-blue-900" aria-live="polite"></h4>
+          <button type="button" id="calendar-next" class="rounded-lg border border-slate-300 px-3 py-2 hover:bg-slate-50" aria-label="Bulan berikutnya">›</button>
+        </div>
+        <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 mb-3">
+          <span><span class="inline-block w-2.5 h-2.5 rounded-full bg-red-600"></span> Libur Nasional / Cuti Bersama</span>
+          <span><span class="inline-block w-2.5 h-2.5 rounded-full bg-yellow-500"></span> Cuti pegawai lain</span>
+          <span><span class="inline-block w-2.5 h-2.5 rounded-full bg-blue-600"></span> Cuti saya</span>
+        </div>
+        <p id="calendar-status" role="status" class="text-sm text-red-700 mb-2"></p>
+        <div id="calendar-grid" class="grid grid-cols-7 gap-1" aria-label="Kalender bulanan"></div>
+        <div id="calendar-detail" class="mt-5 rounded-lg bg-slate-50 p-4" aria-live="polite">Pilih tanggal untuk melihat detail.</div>
+        <div class="mt-6 border-t pt-5">
+          <h4 class="font-bold text-blue-900">Daftar Libur Nasional dan Cuti Bersama 2026</h4>
+          <p class="text-xs text-slate-500 mt-1">Data awal: <a class="text-blue-700 underline" href="https://setneg.go.id/baca/index/inilah_skb_3_menteri_libur_nasional_dan_cuti_bersama_2026" target="_blank" rel="noopener noreferrer">SKB 3 Menteri melalui Sekretariat Negara</a>. Data dapat diperbarui Admin 1 (SDM).</p>
+          <div id="calendar-holiday-admin" class="hidden mt-4 rounded-lg border p-4">
+            <h5 class="font-semibold mb-2">Kelola hari libur</h5>
+            <form id="calendar-holiday-form" class="grid gap-2 sm:grid-cols-2">
+              <input id="calendar-holiday-id" type="hidden">
+              <div><label class="lb" for="calendar-holiday-date">Tanggal (2026)</label><input id="calendar-holiday-date" class="inp" type="date" min="2026-01-01" max="2026-12-31" required></div>
+              <div><label class="lb" for="calendar-holiday-kind">Jenis</label><select id="calendar-holiday-kind" class="inp"><option value="national">Libur Nasional</option><option value="collective">Cuti Bersama</option></select></div>
+              <div class="sm:col-span-2"><label class="lb" for="calendar-holiday-name">Nama hari libur</label><input id="calendar-holiday-name" class="inp" maxlength="200" required></div>
+              <div class="sm:col-span-2 flex gap-2"><button id="calendar-holiday-save" class="rounded-lg bg-blue-700 text-white px-4 py-2" type="submit">Simpan</button><button id="calendar-holiday-cancel" class="rounded-lg border px-4 py-2" type="button">Batal</button></div>
+            </form>
+          </div>
+          <div id="calendar-holiday-list" class="mt-3 space-y-2"></div>
+        </div>
+      </div>
     </div>
 
     <div id="emp-history" class="hidden max-w-5xl mx-auto">

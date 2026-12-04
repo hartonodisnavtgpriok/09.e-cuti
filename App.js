@@ -3005,6 +3005,184 @@
         periodCell(r), badge(r), letter];
     }));
   }
+  /* ---------- Kalender cuti ---------- */
+  var calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  var calendarSelected = '', calendarEntries = [], calendarHolidays = [], calendarYearHolidays = [];
+  var calendarLoadVersion = 0;
+  function calendarDate(year, month, day) {
+    return String(year).padStart(4, '0') + '-' + String(month + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+  }
+  function calendarFilteredEntries() {
+    var filter = document.getElementById('calendar-filter').value;
+    return calendarEntries.filter(function (entry) {
+      return filter === 'all' || (filter === 'unit' && entry.same_unit) || (filter === 'mine' && entry.is_mine);
+    });
+  }
+  function calendarEntriesOn(date) {
+    return calendarFilteredEntries().filter(function (entry) {
+      return entry.start_date <= date && entry.end_date >= date;
+    });
+  }
+  function renderCalendar() {
+    var year = calendarMonth.getFullYear(), month = calendarMonth.getMonth();
+    var grid = document.getElementById('calendar-grid');
+    document.getElementById('calendar-month').textContent = calendarMonth.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+    var html = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'].map(function (day) {
+      return '<div class="text-center text-xs font-semibold text-slate-500 py-2">' + day + '</div>';
+    }).join('');
+    for (var blank = 0; blank < new Date(year, month, 1).getDay(); blank++) html += '<div></div>';
+    for (var day = 1; day <= new Date(year, month + 1, 0).getDate(); day++) {
+      var date = calendarDate(year, month, day), entries = calendarEntriesOn(date);
+      var holiday = calendarHolidays.some(function (item) { return item.holiday_date === date; });
+      var other = entries.some(function (item) { return !item.is_mine; });
+      var mine = entries.some(function (item) { return item.is_mine; });
+      html += '<button type="button" data-calendar-date="' + date + '" aria-label="' + fmtDate(date) +
+        '" aria-pressed="' + (date === calendarSelected) + '" class="min-h-[3.5rem] rounded-lg border p-1 text-center hover:bg-blue-50 ' +
+        (date === calendarSelected ? 'border-blue-600 bg-blue-50' : 'border-slate-200') + '">' + day +
+        '<span class="flex justify-center gap-1 mt-1" aria-hidden="true">' +
+        (holiday ? '<span class="w-2 h-2 rounded-full bg-red-600"></span>' : '') +
+        (other ? '<span class="w-2 h-2 rounded-full bg-yellow-500"></span>' : '') +
+        (mine ? '<span class="w-2 h-2 rounded-full bg-blue-600"></span>' : '') + '</span></button>';
+    }
+    grid.innerHTML = html;
+    var detail = document.getElementById('calendar-detail');
+    if (!calendarSelected) {
+      detail.textContent = 'Pilih tanggal untuk melihat detail.';
+    } else {
+      var holidays = calendarHolidays.filter(function (item) { return item.holiday_date === calendarSelected; });
+      var rows = calendarEntriesOn(calendarSelected);
+      detail.innerHTML = '<h5 class="font-semibold text-blue-900 mb-2">' + fmtDate(calendarSelected) + '</h5>' +
+        holidays.map(function (item) {
+          return '<p class="text-sm text-red-700">' + (item.kind === 'national' ? 'Libur Nasional: ' : 'Cuti Bersama: ') + esc(item.name) + '</p>';
+        }).join('') +
+        (rows.length ? rows.map(function (item) {
+          return '<div class="mt-2 border-t pt-2 text-sm"><strong>' + esc(item.name || '-') + '</strong> — ' +
+            esc(item.unit || 'Subbagian belum tercatat') + '<br>' + esc(TYPE_LABEL[item.leave_type] || item.leave_type || '-') +
+            ' · sampai ' + esc(fmtDate(item.end_date)) + '</div>';
+        }).join('') : '<p class="text-sm text-slate-500 mt-2">Tidak ada cuti pegawai pada filter ini.</p>');
+    }
+    var canEdit = isAdmin1() && !testUser;
+    document.getElementById('calendar-holiday-admin').classList.toggle('hidden', !canEdit);
+    document.getElementById('calendar-holiday-list').innerHTML = calendarYearHolidays.length
+      ? calendarYearHolidays.map(function (item) {
+        return '<div class="flex flex-wrap justify-between gap-2 border-b py-2 text-sm"><div><strong>' +
+          esc(fmtDate(item.holiday_date)) + '</strong> — ' + esc(item.name) + ' <span class="text-slate-500">(' +
+          (item.kind === 'national' ? 'Libur Nasional' : 'Cuti Bersama') + ')</span></div>' +
+          (canEdit ? '<div class="flex gap-3"><button type="button" class="text-blue-700 underline" data-holiday-edit="' + item.id +
+          '">Edit</button><button type="button" class="text-red-700 underline" data-holiday-delete="' + item.id + '">Hapus</button></div>' : '') + '</div>';
+      }).join('')
+      : '<p class="text-sm text-slate-500">Tidak ada hari libur 2026 yang tercatat.</p>';
+  }
+  async function loadCalendar() {
+    var version = ++calendarLoadVersion, userId = currentUser && currentUser.uid;
+    var year = calendarMonth.getFullYear(), month = calendarMonth.getMonth();
+    var start = calendarDate(year, month, 1), end = calendarDate(year, month, new Date(year, month + 1, 0).getDate());
+    calendarEntries = []; calendarHolidays = []; calendarYearHolidays = [];
+    document.getElementById('calendar-status').textContent = 'Memuat kalender...';
+    ['calendar-grid', 'calendar-detail', 'calendar-holiday-list'].forEach(function (id) {
+      document.getElementById(id).classList.add('hidden');
+    });
+    renderCalendar();
+    try {
+      if (!supabaseClient || !userId) throw new Error('Sesi atau koneksi server tidak tersedia.');
+      var entries = [], offset = 0, page;
+      do {
+        var result = await supabaseClient.rpc('calendar_leave_entries', { p_start: start, p_end: end }).range(offset, offset + 999);
+        if (result.error) throw result.error;
+        page = result.data || [];
+        entries = entries.concat(page);
+        offset += page.length;
+      } while (page.length === 1000);
+      var holidayResults = await Promise.all([
+        supabaseClient.from('calendar_holidays').select('id,holiday_date,name,kind').gte('holiday_date', start).lte('holiday_date', end).order('holiday_date').order('id'),
+        supabaseClient.from('calendar_holidays').select('id,holiday_date,name,kind').gte('holiday_date', '2026-01-01').lte('holiday_date', '2026-12-31').order('holiday_date').order('id')
+      ]);
+      if (holidayResults[0].error) throw holidayResults[0].error;
+      if (holidayResults[1].error) throw holidayResults[1].error;
+      if (version !== calendarLoadVersion || !currentUser || currentUser.uid !== userId) return;
+      calendarEntries = entries;
+      calendarHolidays = holidayResults[0].data || [];
+      calendarYearHolidays = holidayResults[1].data || [];
+      document.getElementById('calendar-status').textContent = '';
+      ['calendar-grid', 'calendar-detail', 'calendar-holiday-list'].forEach(function (id) {
+        document.getElementById(id).classList.remove('hidden');
+      });
+      renderCalendar();
+    } catch (error) {
+      if (version !== calendarLoadVersion || !currentUser || currentUser.uid !== userId) return;
+      console.error('Gagal memuat kalender cuti:', error);
+      document.getElementById('calendar-status').textContent = 'Gagal memuat kalender: ' + (error.message || error.code || 'kesalahan server') + '. Buka kembali kalender untuk mencoba lagi.';
+    }
+  }
+  function resetHolidayForm() {
+    document.getElementById('calendar-holiday-form').reset();
+    document.getElementById('calendar-holiday-id').value = '';
+  }
+  document.getElementById('calendar-prev').addEventListener('click', function () {
+    calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1);
+    calendarSelected = ''; loadCalendar();
+  });
+  document.getElementById('calendar-next').addEventListener('click', function () {
+    calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1);
+    calendarSelected = ''; loadCalendar();
+  });
+  document.getElementById('calendar-filter').addEventListener('change', renderCalendar);
+  document.getElementById('calendar-grid').addEventListener('click', function (event) {
+    var button = event.target.closest('[data-calendar-date]');
+    if (button) { calendarSelected = button.dataset.calendarDate; renderCalendar(); }
+  });
+  document.getElementById('calendar-holiday-cancel').addEventListener('click', resetHolidayForm);
+  document.getElementById('calendar-holiday-form').addEventListener('submit', async function (event) {
+    event.preventDefault();
+    if (!isAdmin1() || testUser) { toast('Hanya Admin 1 (SDM) yang dapat mengelola hari libur.'); return; }
+    var id = document.getElementById('calendar-holiday-id').value;
+    var row = { holiday_date: document.getElementById('calendar-holiday-date').value,
+      name: document.getElementById('calendar-holiday-name').value.trim(),
+      kind: document.getElementById('calendar-holiday-kind').value };
+    if (!row.name) { toast('Nama hari libur wajib diisi.'); return; }
+    var button = document.getElementById('calendar-holiday-save');
+    button.disabled = true;
+    try {
+      var query = supabaseClient.from('calendar_holidays');
+      var result = id ? await query.update(row).eq('id', id).select('id') : await query.insert(row).select('id');
+      if (result.error) throw result.error;
+      if (!result.data || result.data.length !== 1) throw new Error('Hari libur tidak ditemukan atau tidak dapat diubah.');
+      resetHolidayForm();
+      toast('Hari libur berhasil disimpan.');
+      await loadCalendar();
+    } catch (error) {
+      console.error('Gagal menyimpan hari libur:', error);
+      toast('Gagal menyimpan hari libur: ' + (error.message || error.code || 'kesalahan server'));
+    } finally { button.disabled = false; }
+  });
+  document.getElementById('calendar-holiday-list').addEventListener('click', async function (event) {
+    var edit = event.target.closest('[data-holiday-edit]'), remove = event.target.closest('[data-holiday-delete]');
+    if ((!edit && !remove) || !isAdmin1() || testUser) return;
+    var id = (edit || remove).dataset[edit ? 'holidayEdit' : 'holidayDelete'];
+    var item = calendarYearHolidays.filter(function (holiday) { return String(holiday.id) === id; })[0];
+    if (!item) { toast('Hari libur tidak ditemukan.'); return; }
+    if (edit) {
+      document.getElementById('calendar-holiday-id').value = item.id;
+      document.getElementById('calendar-holiday-date').value = item.holiday_date;
+      document.getElementById('calendar-holiday-kind').value = item.kind;
+      document.getElementById('calendar-holiday-name').value = item.name;
+      document.getElementById('calendar-holiday-name').focus();
+      return;
+    }
+    if (!window.confirm('Hapus hari libur ' + item.name + ' pada ' + fmtDate(item.holiday_date) + '?')) return;
+    remove.disabled = true;
+    try {
+      var result = await supabaseClient.from('calendar_holidays').delete().eq('id', id).select('id');
+      if (result.error) throw result.error;
+      if (!result.data || result.data.length !== 1) throw new Error('Hari libur tidak ditemukan atau tidak dapat dihapus.');
+      resetHolidayForm();
+      toast('Hari libur berhasil dihapus.');
+      await loadCalendar();
+    } catch (error) {
+      console.error('Gagal menghapus hari libur:', error);
+      toast('Gagal menghapus hari libur: ' + (error.message || error.code || 'kesalahan server'));
+    } finally { remove.disabled = false; }
+  });
   function masaKerja(nip) {
     var d = nip.replace(/\s+/g, '');
     var y = parseInt(d.substr(8, 4), 10), m = parseInt(d.substr(12, 2), 10);
@@ -3140,10 +3318,10 @@
     document.getElementById('rules-body').innerHTML = '<h4 class="font-semibold mb-3">' + r.t + '</h4>' + h;
   }
   function empShow(p, fromPop) {
-    var valid = ['menu', 'rules', 'form', 'history'];
+    var valid = ['menu', 'rules', 'form', 'history', 'calendar'];
     if (valid.indexOf(p) === -1) p = 'menu';
     var profile = document.getElementById('employee-profile');
-    var profileWidths = { menu: 'max-w-4xl', rules: 'max-w-3xl', form: 'max-w-2xl', history: 'max-w-5xl' };
+    var profileWidths = { menu: 'max-w-4xl', rules: 'max-w-3xl', form: 'max-w-2xl', history: 'max-w-5xl', calendar: 'max-w-5xl' };
     profile.classList.remove('max-w-2xl', 'max-w-3xl', 'max-w-4xl', 'max-w-5xl');
     profile.classList.add(profileWidths[p]);
     valid.forEach(function (x) {
@@ -3152,6 +3330,7 @@
     });
     if (p === 'rules') renderRules();
     if (p === 'history') renderEmployeeHistory();
+    if (p === 'calendar') { resetHolidayForm(); loadCalendar(); }
     if (p === 'form') {
       fillApplicant();
       ['leave-balance-n2', 'leave-balance-n1', 'leave-balance-n', 'leave-balance-remaining'].forEach(function (id) {
