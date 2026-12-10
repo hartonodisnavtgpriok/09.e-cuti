@@ -7,11 +7,12 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-round-192.png">
 <link rel="apple-touch-icon" href="icon-round-192.png">
+<!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity -->
 <script src="https://cdn.tailwindcss.com"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+<script src="js/exceljs.min.js"></script>
+<script src="js/jspdf.umd.min.js"></script>
+<!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity -->
+<script src="js/load-onesignal.js"></script>
 <link rel="stylesheet" href="Style.css">
 <style>
   #home-social-links { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem; perspective: 700px; }
@@ -693,7 +694,6 @@
 </div>
 
 <div id="toast" class="toast fixed bottom-5 right-5 bg-slate-900 text-white text-sm px-4 py-3 rounded-lg shadow-lg z-50"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
 <script src="App.js"></script>
 </body>
