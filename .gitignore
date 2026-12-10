@@ -2,5 +2,19 @@ node_modules
 dist
 .env
 .env.local
-.env.example
+.env.production
+
+# Config asli, jangan di-commit. Yang boleh di-commit cuma config.example.js
+config.js
+
+# File zip hasil build, jangan di-commit
+*.zip
+
+# File SQL yang ada data asli / admin, jangan di-commit
+SUPABASE-*.sql
+supabase/seed/directory.sql
+supabase/seed/*.sql
 supabase/.temp
+
+# File lokal lain
+.DS_Store
