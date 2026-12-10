@@ -3,6 +3,7 @@ dist
 .env
 .env.local
 .env.production
+.env.example
 
 # Config asli, jangan di-commit. Yang boleh di-commit cuma config.example.js
 config.js
@@ -14,7 +15,9 @@ config.js
 SUPABASE-*.sql
 supabase/seed/directory.sql
 supabase/seed/*.sql
-supabase/.temp
+supabase/temp/
+supabase/.temp/
 
 # File lokal lain
 .DS_Store
+semgrep-output.txt
