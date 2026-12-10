@@ -1,0 +1,9 @@
+[allowlist]
+description = "Allow Supabase publishable / anon keys - these are public by design"
+paths = [
+  '''\.env\.local''',
+  '''config\.js''',
+]
+regexes = [
+  '''sb_publishable_[A-Za-z0-9_-]+''',
+]
