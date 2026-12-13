@@ -18,22 +18,33 @@ const ONESIGNAL_APP_ID = Deno.env.get('ONESIGNAL_APP_ID');
 const ONESIGNAL_REST_API_KEY = Deno.env.get('ONESIGNAL_REST_API_KEY');
 const APP_URL = 'https://09e-cuti-disnav.vercel.app/';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
+// Origin yang diizinkan: aplikasi produksi + development lokal (localhost/127.0.0.1 port bebas)
+const ALLOWED_ORIGINS = ['https://09e-cuti-disnav.vercel.app'];
+
+function isAllowedOrigin(origin: string | null): boolean {
+  if (!origin) return false;
+  return ALLOWED_ORIGINS.includes(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+}
+
+function corsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get('origin');
+  return {
+    'Access-Control-Allow-Origin': isAllowedOrigin(origin) ? (origin as string) : ALLOWED_ORIGINS[0],
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  };
+}
 
 Deno.serve(async (req) => {
   // Preflight CORS
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return new Response('ok', { headers: corsHeaders(req) });
   }
 
   if (req.method !== 'POST') {
     return new Response(JSON.stringify({ error: 'Method tidak diizinkan.' }), {
       status: 405,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      headers: { ...corsHeaders(req), 'Content-Type': 'application/json' },
     });
   }
 
@@ -41,7 +52,7 @@ Deno.serve(async (req) => {
     console.error('OneSignal belum dikonfigurasi. Set ONESIGNAL_APP_ID dan ONESIGNAL_REST_API_KEY.');
     return new Response(JSON.stringify({ error: 'Konfigurasi OneSignal belum diatur di server.' }), {
       status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      headers: { ...corsHeaders(req), 'Content-Type': 'application/json' },
     });
   }
 
@@ -51,7 +62,7 @@ Deno.serve(async (req) => {
   } catch {
     return new Response(JSON.stringify({ error: 'Payload JSON tidak valid.' }), {
       status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      headers: { ...corsHeaders(req), 'Content-Type': 'application/json' },
     });
   }
 
@@ -60,7 +71,7 @@ Deno.serve(async (req) => {
       (title !== undefined && (typeof title !== 'string' || title.length > 100))) {
     return new Response(JSON.stringify({ error: 'external_id dan body wajib diisi.' }), {
       status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      headers: { ...corsHeaders(req), 'Content-Type': 'application/json' },
     });
   }
 
@@ -77,7 +88,7 @@ Deno.serve(async (req) => {
   if (!authz.ok || (await authz.json()) !== true) {
     return new Response(JSON.stringify({ error: 'Tidak diizinkan mengirim notifikasi ke penerima ini.' }), {
       status: 403,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      headers: { ...corsHeaders(req), 'Content-Type': 'application/json' },
     });
   }
 
@@ -106,7 +117,7 @@ Deno.serve(async (req) => {
       console.error('OneSignal gagal:', res.status, text);
       return new Response(
         JSON.stringify({ error: 'OneSignal menolak permintaan.', status: res.status, detail: text }),
-        { status: res.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        { status: res.status, headers: { ...corsHeaders(req), 'Content-Type': 'application/json' } }
       );
     }
 
@@ -115,13 +126,13 @@ Deno.serve(async (req) => {
 
     return new Response(JSON.stringify({ ok: true, data }), {
       status: 200,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      headers: { ...corsHeaders(req), 'Content-Type': 'application/json' },
     });
   } catch (err) {
     console.error('Gagal memanggil OneSignal:', err);
     return new Response(JSON.stringify({ error: 'Gagal menghubungi OneSignal.' }), {
       status: 502,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      headers: { ...corsHeaders(req), 'Content-Type': 'application/json' },
     });
   }
 });
