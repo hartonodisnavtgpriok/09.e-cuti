@@ -1,4 +1,5 @@
 {
+  "buildCommand": "node scripts/generate-config.js",
   "headers": [
     {
       "source": "/(.*)",
