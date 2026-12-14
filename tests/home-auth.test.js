@@ -15,6 +15,14 @@ function extract(startText, endText) {
   return source.slice(start, end);
 }
 
+test('Supabase SDK loads before the application initializes its client', () => {
+  const sdkScript = '<script src="js/supabase.js"></script>';
+  const appScript = '<script src="App.js"></script>';
+
+  assert.ok(html.indexOf(sdkScript) !== -1);
+  assert.ok(html.indexOf(sdkScript) < html.indexOf(appScript));
+});
+
 test('home authentication actions follow session and restoration state', () => {
   const ids = ['home-auth-loading', 'home-btn-login', 'home-btn-signup', 'home-btn-logout'];
   const hidden = new Map(ids.map(id => [id, true]));
