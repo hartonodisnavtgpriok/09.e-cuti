@@ -21,3 +21,5 @@ supabase/.temp/
 # File lokal lain
 .DS_Store
 semgrep-output.txt
+.vercel
+.env*
