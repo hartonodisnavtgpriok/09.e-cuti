@@ -30,6 +30,16 @@
     #home-social-links .social-link-icon { height: 2.25rem; width: 2.25rem; border-radius: .6rem; }
     #home-social-links .social-link-icon svg { height: 1.15rem; width: 1.15rem; }
   }
+  #emp-menu > button { transition: transform .25s ease, box-shadow .25s ease, background-color .25s ease, border-color .25s ease; }
+  #emp-menu > button:hover { transform: translateY(-5px) scale(1.03); box-shadow: 0 14px 20px -10px rgb(15 23 42 / .35); }
+  @media (prefers-reduced-motion: reduce) {
+    #emp-menu > button:hover { transform: none; }
+  }
+  [data-staff-emp] { transition: transform .25s ease, box-shadow .25s ease, background-color .25s ease; }
+  [data-staff-emp]:hover { transform: translateY(-3px); box-shadow: 0 10px 16px -8px rgb(15 23 42 / .3); }
+  @media (prefers-reduced-motion: reduce) {
+    [data-staff-emp]:hover { transform: none; }
+  }
   @media (prefers-reduced-motion: reduce) { .social-link-icon { animation: none; transition: none; } }
 </style>
 </head>
@@ -199,10 +209,10 @@
         <div class="text-xl font-bold text-blue-900">Aturan</div>
         <p class="text-sm text-slate-500 mt-1">Ketentuan cuti pegawai di lingkungan Perhubungan Laut.</p>
       </button>
-      <button data-emp="form" class="text-left bg-blue-700 hover:bg-blue-800 text-white rounded-2xl shadow p-6 transition">
+      <button data-emp="form" class="text-left bg-white hover:bg-blue-50 border-2 border-transparent hover:border-blue-300 rounded-2xl shadow p-6 transition">
         <div class="text-4xl mb-3">📝</div>
-        <div class="text-xl font-bold">Pengajuan Cuti</div>
-        <p class="text-sm text-blue-100 mt-1">Isi formulir permintaan dan pemberian cuti.</p>
+        <div class="text-xl font-bold text-blue-900">Pengajuan Cuti</div>
+        <p class="text-sm text-slate-500 mt-1">Isi formulir permintaan dan pemberian cuti.</p>
       </button>
       <button data-emp="history" class="text-left bg-white hover:bg-blue-50 border-2 border-transparent hover:border-blue-300 rounded-2xl shadow p-6 transition">
         <div class="text-4xl mb-3">📄</div>
@@ -465,13 +475,13 @@
     <div class="staff-leave-card bg-white rounded-xl shadow p-4 mb-5 flex flex-wrap items-center gap-3">
       <div class="mr-auto"><p class="font-semibold text-blue-900">Cuti Saya</p><p class="text-xs text-slate-500">Ajukan cuti pribadi dengan aturan dan alur persetujuan yang sama seperti pegawai lain.</p></div>
       <button type="button" data-staff-emp="rules" class="px-4 py-2 rounded-lg text-sm font-semibold bg-white border border-blue-300 text-blue-800 hover:bg-blue-50">📘 Aturan</button>
-      <button type="button" data-staff-emp="form" class="px-4 py-2 rounded-lg text-sm font-semibold bg-blue-700 hover:bg-blue-800 text-white">📝 Ajukan Cuti</button>
+      <button type="button" data-staff-emp="form" class="px-4 py-2 rounded-lg text-sm font-semibold bg-white border border-blue-300 text-blue-800 hover:bg-blue-50">📝 Ajukan Cuti</button>
       <button type="button" data-staff-emp="history" class="px-4 py-2 rounded-lg text-sm font-semibold bg-white border border-blue-300 text-blue-800 hover:bg-blue-50">📄 Riwayat Saya</button>
     </div>
     <div id="admin-balance-section" class="hidden bg-white rounded-xl shadow p-5 mb-5">
       <div class="flex flex-wrap items-center gap-3 mb-1">
         <h3 class="font-semibold text-lg text-blue-900 mr-auto">Sisa Cuti Pegawai (N, N-1, N-2)</h3>
-        <button type="button" id="btn-open-nominatif" class="px-4 py-2 rounded-lg text-sm font-semibold bg-blue-700 hover:bg-blue-800 text-white">📋 Nominatif Pegawai</button>
+        <button type="button" id="btn-open-nominatif" class="px-4 py-2 rounded-lg text-sm font-semibold bg-white border border-blue-300 text-blue-800 hover:bg-blue-50">📋 Nominatif Pegawai</button>
       </div>
       <p class="text-xs text-slate-500 mb-4">Hanya Admin 1 yang dapat mengisi, lewat tombol Nominatif Pegawai. Tersimpan di server dan langsung terlihat di akun pegawai yang bersangkutan serta pada formulir Excel/PDF.</p>
       <div id="nominatif-panel" class="hidden mb-5 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
@@ -519,7 +529,7 @@
       </div>
       <div class="grid w-full grid-cols-3 gap-2 sm:gap-3">
         <button type="button" data-staff-emp="rules" class="flex min-h-11 w-full items-center justify-center rounded-lg border border-blue-300 bg-white px-2 py-2 text-center text-sm font-semibold text-blue-800 hover:bg-blue-50">📘 Aturan</button>
-        <button type="button" data-staff-emp="form" class="flex min-h-11 w-full items-center justify-center rounded-lg bg-blue-700 px-2 py-2 text-center text-sm font-semibold text-white hover:bg-blue-800">📝 Ajukan Cuti</button>
+        <button type="button" data-staff-emp="form" class="flex min-h-11 w-full items-center justify-center rounded-lg border border-blue-300 bg-white px-2 py-2 text-center text-sm font-semibold text-blue-800 hover:bg-blue-50">📝 Ajukan Cuti</button>
         <button type="button" data-staff-emp="history" class="flex min-h-11 w-full items-center justify-center rounded-lg border border-blue-300 bg-white px-2 py-2 text-center text-sm font-semibold text-blue-800 hover:bg-blue-50">📄 Riwayat Saya</button>
       </div>
     </div>
@@ -546,7 +556,7 @@
     <div class="staff-leave-card bg-white rounded-xl shadow p-4 mb-5 flex flex-wrap items-center gap-3">
       <div class="mr-auto min-w-60"><div id="correspondence-profile"></div></div>
       <button type="button" data-staff-emp="rules" class="px-4 py-2 rounded-lg text-sm font-semibold bg-white border border-blue-300 text-blue-800 hover:bg-blue-50">📘 Aturan</button>
-      <button type="button" data-staff-emp="form" class="px-4 py-2 rounded-lg text-sm font-semibold bg-blue-700 hover:bg-blue-800 text-white">📝 Ajukan Cuti</button>
+      <button type="button" data-staff-emp="form" class="px-4 py-2 rounded-lg text-sm font-semibold bg-white border border-blue-300 text-blue-800 hover:bg-blue-50">📝 Ajukan Cuti</button>
       <button type="button" data-staff-emp="history" class="px-4 py-2 rounded-lg text-sm font-semibold bg-white border border-blue-300 text-blue-800 hover:bg-blue-50">📄 Riwayat Saya</button>
     </div>
     <div id="correspondence-stats" class="grid grid-cols-2 md:grid-cols-3 gap-3 mb-5"></div>
