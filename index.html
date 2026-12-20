@@ -553,11 +553,13 @@
     <div class="mb-5">
       <h2 class="text-2xl font-bold">Bagian Persuratan</h2>
     </div>
-    <div class="staff-leave-card bg-white rounded-xl shadow p-4 mb-5 flex flex-wrap items-center gap-3">
-      <div class="mr-auto min-w-60"><div id="correspondence-profile"></div></div>
-      <button type="button" data-staff-emp="rules" class="px-4 py-2 rounded-lg text-sm font-semibold bg-white border border-blue-300 text-blue-800 hover:bg-blue-50">📘 Aturan</button>
-      <button type="button" data-staff-emp="form" class="px-4 py-2 rounded-lg text-sm font-semibold bg-white border border-blue-300 text-blue-800 hover:bg-blue-50">📝 Ajukan Cuti</button>
-      <button type="button" data-staff-emp="history" class="px-4 py-2 rounded-lg text-sm font-semibold bg-white border border-blue-300 text-blue-800 hover:bg-blue-50">📄 Riwayat Saya</button>
+    <div class="bg-white rounded-xl shadow p-4 mb-5 grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-center">
+      <div class="min-w-0"><div id="correspondence-profile"></div></div>
+      <div class="grid w-full grid-cols-3 gap-2 sm:gap-3">
+        <button type="button" data-staff-emp="rules" class="flex min-h-11 w-full items-center justify-center rounded-lg border border-blue-300 bg-white px-2 py-2 text-center text-sm font-semibold text-blue-800 hover:bg-blue-50">📘 Aturan</button>
+        <button type="button" data-staff-emp="form" class="flex min-h-11 w-full items-center justify-center rounded-lg border border-blue-300 bg-white px-2 py-2 text-center text-sm font-semibold text-blue-800 hover:bg-blue-50">📝 Ajukan Cuti</button>
+        <button type="button" data-staff-emp="history" class="flex min-h-11 w-full items-center justify-center rounded-lg border border-blue-300 bg-white px-2 py-2 text-center text-sm font-semibold text-blue-800 hover:bg-blue-50">📄 Riwayat Saya</button>
+      </div>
     </div>
     <div id="correspondence-stats" class="grid grid-cols-2 md:grid-cols-3 gap-3 mb-5"></div>
     <div class="bg-white rounded-xl shadow p-5 mb-6">
